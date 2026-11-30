@@ -16,6 +16,9 @@ button { cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 button[type=submit] { color: white; background: #195c7c; }
 small { color: #455967; }
+details { margin: .9rem 0; }
+summary { cursor: pointer; margin-bottom: .55rem; }
+.check { display: flex; align-items: center; }
 canvas { width: 100%; height: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; overflow-wrap: anywhere; }
@@ -32,24 +35,53 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
         <small>Original IRIS export or two-column text, CSV or TSV.</small></label>
       <label>Optional reference files <input id="references" type="file" multiple>
         <small>Leave empty to search IRIS. Select files to search your own references instead.</small></label>
-      <label>Generic files' horizontal units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
-      <label>Generic files' reflectance <select id="scale"><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
-      <label>Generic files' resolution (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
-        <small>IRIS exports use their recorded resolution. Generic files share this setting.</small></label>
       <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
+      <label>Viewing geometry <select id="geometry"><option value="all">Any geometry</option></select></label>
+      <label>Grain size <select id="grain"><option value="all">Any grain size</option></select></label>
+      <label>Wavelength sampling <select id="sampling">
+        <option value="native">Standard comparison grid</option>
+        <option value="mertis">Approximate MERTIS TIS · 78 channels, 7–14 µm</option>
+      </select><small>The MERTIS option uses evenly spaced wavelengths for ranking and plotting. It does not apply measured instrument response functions.</small></label>
     </div>
+    <details>
+      <summary>Plain two-column file settings</summary>
+      <p>For CSV, TSV or text files without an IRIS header, choose how to read the first column, scale the reflectance and interpret the instrument resolution. IRIS exports use their recorded axis and resolution when available, and their reflectance is read as a fraction.</p>
+      <div class="grid">
+      <label>Two-column files' horizontal units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
+      <label>Two-column files' reflectance <select id="scale"><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
+      <label>Two-column files' resolution (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
+        <small>Used when an input file has no recorded resolution. Change 4 cm⁻¹ if your measurement used a different resolution.</small></label>
+      </div>
+    </details>
     <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
     <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
   </form>
   <section id="results" hidden>
     <h2>Matches</h2>
     <p id="summary"></p>
+    <details id="plot-options">
+      <summary>Plot options</summary>
+      <div class="grid">
+        <label>X-axis label <input id="xlabel" value="Wavelength (µm)"></label>
+        <label>Y-axis label <input id="ylabel" value="Reflectance"></label>
+        <label>Axis label size (px) <input id="label-size" type="number" min="8" max="40" value="18"></label>
+        <label>Tick label size (px) <input id="tick-size" type="number" min="8" max="32" value="16"></label>
+        <label>Legend size (px) <input id="legend-size" type="number" min="8" max="36" value="16"></label>
+        <label class="check"><input id="shade-mertis" type="checkbox"> Shade MERTIS TIS (7–14 µm)</label>
+        <label>Shading opacity <input id="mertis-opacity" type="range" min="0" max="0.6" step="0.02" value="0.18"></label>
+        <label class="check"><input id="show-cf" type="checkbox"> Show Christiansen feature candidates</label>
+        <label>CF search start (µm) <input id="cf-min" type="number" min="2" max="20" step="any" value="7"></label>
+        <label>CF search end (µm) <input id="cf-max" type="number" min="2" max="20" step="any" value="10.5"></label>
+      </div>
+      <small>CF candidates are interior reflectance minima before fitting or MERTIS resampling. Change the search window if it includes another absorption feature.</small>
+    </details>
+    <p id="cf-note" hidden></p>
     <canvas id="plot" width="960" height="400" aria-label="Reflectance versus wavelength for the query and selected match"></canvas>
     <p id="legend"></p>
-    <table><thead><tr><th scope="col">Reference</th><th scope="col" id="score">Score</th></tr></thead><tbody id="ranking"></tbody></table>
+    <table><thead><tr><th scope="col">Reference</th><th scope="col" id="score">Score</th><th scope="col" id="cf-heading" hidden>CF candidate (µm)</th></tr></thead><tbody id="ranking"></tbody></table>
   </section>
 </main>
 <script type="module">
@@ -63,8 +95,8 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
   
                                                                                                                                                                                               
                                                                                                                                                                                         
-                                                                                                                                                 
-                                                                                                                                                                                                                  
+                                                                                                                                                                  
+                                                                                                                                                                                                                                              
                                                                                                                                  
                                                                                                                                                                                                                                                        
 
@@ -145,7 +177,21 @@ export function parseExclusions(text       )                   {
   if(!text.trim())return [];
   return text.split(/[;,]/).map(part=>{const m=part.trim().match(/^(\d*\.?\d+)\s*[-–]\s*(\d*\.?\d+)$/);if(!m)throw new Error('Excluded ranges should look like 8.0–8.2, 12.5–12.8 (µm).');const a=Number(m[1]),b=Number(m[2]);if(!(a>0 && b>a))throw new Error('Each excluded interval needs a positive lower value smaller than its upper value.');return [a,b];});
 }
+function sampleComparison(values                   , index        , weights          ) {
+  const lower = Math.floor(index);
+  const fraction = index - lower;
+  const first = smoothed(values, lower, weights);
+  if (fraction === 0) return first;
+  return first * (1 - fraction) + smoothed(values, lower + 1, weights) * fraction;
+}
+
+export function geometryLabel(record                                             ) {
+  return record.incidence == null || record.emergence == null
+    ? '' : `i${record.incidence}° / e${record.emergence}°`;
+}
+
 export function matchesFilters(r           ,f        ){
+  if (f.geometry && f.geometry !== 'all' && f.geometry !== geometryLabel(r)) return false;
   if(f.search && !`${r.name} ${r.sampleId} ${r.comment}`.toLowerCase().includes(f.search.toLowerCase()))return false;
   for(const key of ['grain','instrument','setup','phase','material']         )if(f[key]!=='all' && r[key]!==f[key])return false;
   for(const key of ['incidence','emergence']         )if(f[key]!=='all' && String(r[key]??'unknown')!==f[key])return false;
@@ -184,11 +230,24 @@ export function searchLibrary(catalogue          ,matrix             ,query     
   const warnings=[...query.notes];
   const excludes=parseExclusions(settings.excludeRanges);
   const stride=Math.max(1,Math.round(settings.resolution/(2*grid.step)));
-  const indices         =[];
-  for(let i=0;i<grid.count;i+=stride){const wave=10000/(grid.start+i*grid.step);if(wave>=settings.min && wave<=settings.max && !excludes.some(([a,b])=>wave>=a && wave<=b))indices.push(i);}
+  const included = (wave        ) => wave >= settings.min && wave <= settings.max &&
+    !excludes.some(([a, b]) => wave >= a && wave <= b);
+  const indices           = [];
+  if (settings.sampling === 'mertis') {
+    for (let channel = 77; channel >= 0; channel--) {
+      const wave = 7 + 7 * channel / 77;
+      if (!included(wave)) continue;
+      const index = (10000 / wave - grid.start) / grid.step;
+      if (index >= 0 && index <= grid.count - 1) indices.push(index);
+    }
+  } else {
+    for (let i = 0; i < grid.count; i += stride) {
+      if (included(10000 / (grid.start + i * grid.step))) indices.push(i);
+    }
+  }
   if(indices.length<20)throw new Error('This interval leaves fewer than 20 comparison points. Widen the interval or reduce masking.');
   const source=resample(query,grid);const qKernel=gaussianKernel(settings.queryResolution,settings.resolution,grid.step);
-  const q=indices.map(i=>smoothed(source,i,qKernel));
+  const q=indices.map(i=>sampleComparison(source,i,qKernel));
   if(q.some(v=>!Number.isFinite(v)))throw new Error('The input does not cover the entire selected interval (including smoothing margins), or contains a gap. Narrow the range or mask the gap.');
   const x=indices.map(i=>grid.start+i*grid.step);
   const qm=q.reduce((a,b)=>a+b,0)/q.length;
@@ -207,7 +266,7 @@ export function searchLibrary(catalogue          ,matrix             ,query     
     if(!r.resolution || r.resolution>settings.resolution || r.spacing>settings.resolution/2){excludedResolution++;continue;}
     if(!kernels.has(r.resolution))kernels.set(r.resolution,gaussianKernel(r.resolution,settings.resolution,grid.step));
     const row=matrix.subarray(r.index*grid.count,(r.index+1)*grid.count);
-    const s=indices.map(i=>smoothed(row,i,kernels.get(r.resolution ) ));
+    const s=indices.map(i=>sampleComparison(row,i,kernels.get(r.resolution ) ));
     if(s.some(v=>!Number.isFinite(v))){excludedCoverage++;continue;}
     if(settings.excludeExact && s.every((v,i)=>Math.abs(v-q[i])<1e-10)){excludedIdentity++;continue;}
     const fit=fitSpectrum(q,s,x,settings.method);if(!fit)continue;compared++;
@@ -228,12 +287,41 @@ const methods = byId('method');
 for (const [key, name] of Object.entries(METHOD_NAMES)) methods.add(new Option(name, key));
 methods.value = DEFAULT_SETTINGS.method;
 
+function referenceMetadata(name) {
+  const geometry = name.match(/_i(\d+(?:\.\d+)?)[;_]e(\d+(?:\.\d+)?)(?:_|$)/i);
+  const grain = name.split('_')[2];
+  return {
+    grain: /^\d+-\d+$/.test(grain) ? grain : undefined,
+    incidence: geometry ? Number(geometry[1]) : undefined,
+    emergence: geometry ? Number(geometry[2]) : undefined,
+  };
+}
+
+function setFilterOptions(records) {
+  for (const [id, values, label] of [
+    ['geometry', records.map(geometryLabel), 'Any geometry'],
+    ['grain', records.map(record => record.grain), 'Any grain size'],
+  ]) {
+    const select = byId(id);
+    const previous = select.value;
+    const options = [...new Set(values.filter(Boolean))].sort((a, b) =>
+      a.localeCompare(b, undefined, {numeric: true}));
+    select.replaceChildren(new Option(label, 'all'));
+    for (const option of options) {
+      const suffix = id === 'grain' && !/unspecified/i.test(option) ? ' µm' : '';
+      select.add(new Option(option + suffix, option));
+    }
+    select.value = options.includes(previous) ? previous : 'all';
+  }
+}
+
 function libraryFromSpectra(spectra, nativeResolution) {
   const matrix = new Float32Array(spectra.length * grid.count);
   const records = spectra.map((spectrum, index) => {
     matrix.set(resample(spectrum, grid), index * grid.count);
     return {
       index, name: spectrum.name, sampleId: spectrum.sampleId || spectrum.name,
+      ...referenceMetadata(spectrum.name),
       sha256: null,
       resolution: spectrum.resolution ?? nativeResolution,
       spacing: median(spectrum.x.slice(1).map((x, i) => x - spectrum.x[i])),
@@ -292,6 +380,7 @@ function loadDefaultLibrary() {
       loadDefaultSpectra(),
     ]).then(([catalogue, buffer]) => {
       const library = preparedLibrary(catalogue, buffer);
+      if (!byId('references').files.length) setFilterOptions(catalogue.records);
       status.textContent = catalogue.records.length.toLocaleString() + ' IRIS reflectance measurements ready to search.';
       return library;
     }).catch(() => {
@@ -334,73 +423,160 @@ function quartzExample([catalogue, matrix]) {
   };
 }
 
-function drawPlot(result, match, name) {
+function cfCandidate(wavenumbers, reflectance, min, max) {
+  let best = -1;
+  let count = 0;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < wavenumbers.length; i++) {
+    const wavelength = 10000 / wavenumbers[i];
+    if (wavelength < min || wavelength > max) continue;
+    if (first < 0) first = i;
+    last = i;
+    if (!Number.isFinite(reflectance[i])) continue;
+    count++;
+    if (best < 0 || reflectance[i] < reflectance[best]) best = i;
+  }
+  if (count < 3 || best <= first || best >= last ||
+      !(reflectance[best] < reflectance[best - 1] && reflectance[best] < reflectance[best + 1])) return null;
+  return 10000 / wavenumbers[best];
+}
+
+function fontSize(id, fallback, max) {
+  const size = Number(value(id));
+  return size >= 8 && size <= max ? size : fallback;
+}
+
+function drawPlot(result, match, name, markers) {
   const canvas = byId('plot'), ctx = canvas.getContext('2d');
-  const left = 70, top = 25, width = 860, height = 310;
+  const labelSize = fontSize('label-size', 18, 40);
+  const tickSize = fontSize('tick-size', 16, 32);
+  const left = 44 + labelSize + 3.3 * tickSize, top = 25;
+  const width = canvas.width - left - (2 * tickSize + 12);
+  const height = canvas.height - top - tickSize - labelSize - 28;
   const wavelengths = result.x.map(x => 10000 / x);
   const lines = [result.query, match.fitted, match.raw];
   const colors = ['#182736', '#087e88', '#9a521a'];
   const minX = wavelengths.at(-1), maxX = wavelengths[0];
   const values = lines.flat();
   const minY = Math.min(...values), spanY = Math.max(1e-6, Math.max(...values) - minY);
+  const toX = x => left + width * (x - minX) / (maxX - minX);
+  const toY = y => top + height * (1 - (y - minY) / spanY);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.font = '16px system-ui';
+  if (byId('shade-mertis').checked) {
+    const start = Math.max(7, minX), end = Math.min(14, maxX);
+    if (end > start) {
+      ctx.fillStyle = 'rgba(104, 117, 125, ' + Number(value('mertis-opacity')) + ')';
+      ctx.fillRect(toX(start), top, toX(end) - toX(start), height);
+    }
+  }
+  ctx.font = tickSize + 'px system-ui';
   ctx.fillStyle = colors[0];
   ctx.strokeStyle = '#d0dbe1';
   ctx.lineWidth = 1;
+  ctx.textBaseline = 'middle';
   for (let i = 0; i <= 4; i++) {
     const fraction = i / 4, x = left + width * fraction, y = top + height * (1 - fraction);
     ctx.beginPath();
     ctx.moveTo(left, y);
     ctx.lineTo(left + width, y);
     ctx.stroke();
-    ctx.fillText((minY + spanY * fraction).toFixed(3), 8, y + 5);
-    ctx.fillText((minX + (maxX - minX) * fraction).toFixed(2), x - 16, top + height + 25);
+    ctx.textAlign = 'right';
+    ctx.fillText((minY + spanY * fraction).toFixed(3), left - 8, y, left - labelSize - 22);
+    ctx.textAlign = 'center';
+    ctx.fillText((minX + (maxX - minX) * fraction).toFixed(2), x, top + height + tickSize);
   }
-  ctx.fillText('Reflectance', 8, 17);
-  ctx.fillText('Wavelength (µm)', 430, 389);
+  ctx.font = labelSize + 'px system-ui';
+  ctx.fillText(value('xlabel'), left + width / 2, canvas.height - labelSize / 2 - 4, width);
+  ctx.save();
+  ctx.translate(labelSize / 2 + 5, top + height / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(value('ylabel'), 0, 0, height);
+  ctx.restore();
+  for (const [position, color] of markers) {
+    if (position === null || position < minX || position > maxX) continue;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(toX(position), top);
+    ctx.lineTo(toX(position), top + height);
+    ctx.stroke();
+  }
   lines.forEach((line, j) => {
     ctx.lineWidth = j === 0 ? 3 : 2;
     ctx.strokeStyle = colors[j];
     ctx.setLineDash(j === 0 ? [] : j === 1 ? [8, 4] : [2, 5]);
     ctx.beginPath();
-    line.forEach((y, i) => {
-      ctx[i === 0 ? 'moveTo' : 'lineTo'](
-        left + width * (wavelengths[i] - minX) / (maxX - minX),
-        top + height * (1 - (y - minY) / spanY),
-      );
-    });
+    line.forEach((y, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](toX(wavelengths[i]), toY(y)));
     ctx.stroke();
   });
   ctx.setLineDash([]);
-  const legend = 'Dark solid: query · Teal dashed: fitted ' + name + ' · Brown dotted: original reference at comparison resolution';
+  const legend = 'Dark solid: query · Teal dashed: fitted ' + name + ' · Brown dotted: unadjusted reference at comparison resolution';
   byId('legend').textContent = legend;
-  canvas.setAttribute('aria-label', legend);
+  byId('legend').style.fontSize = fontSize('legend-size', 16, 36) + 'px';
+  canvas.setAttribute('aria-label', value('ylabel') + ' vs. ' + value('xlabel') + '. ' + legend);
 }
 
-function render(result, catalogue, skipped) {
+function render(result, catalogue, matrix, query, skipped) {
   const ranking = byId('ranking');
   ranking.replaceChildren();
-  byId('plot').hidden = !result.matches.length;
-  byId('legend').hidden = !result.matches.length;
+  const hasMatches = result.matches.length > 0;
+  byId('plot').hidden = byId('legend').hidden = byId('plot-options').hidden = !hasMatches;
   byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
   byId('summary').textContent = [
-    result.queryName + ' · ' + result.compared + ' of ' + catalogue.records.length + ' references scored.',
+    result.queryName + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
+    result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS channels compared.' : '',
     ...result.warnings,
     ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
-  ].join(' ');
+  ].filter(Boolean).join(' ');
+  const sourceGrid = catalogue.grid;
+  const sourceX = Array.from({length: sourceGrid.count}, (_, i) => sourceGrid.start + i * sourceGrid.step);
+  const cfCells = [];
+  let selected = result.matches[0];
   for (const match of result.matches) {
     const record = catalogue.records[match.index];
     const row = ranking.insertRow();
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = record.name + (record.grain ? ' · ' + record.grain + ' µm' : '');
-    button.addEventListener('click', () => drawPlot(result, match, record.name));
+    const grain = record.grain && !/unspecified/i.test(record.grain) ? record.grain + ' µm' : record.grain;
+    button.textContent = [record.name, grain, geometryLabel(record)].filter(Boolean).join(' · ');
+    button.addEventListener('click', () => {
+      selected = match;
+      refreshPlot();
+    });
     row.insertCell().append(button);
     row.insertCell().textContent = match.score.toPrecision(4);
+    cfCells.push(row.insertCell());
   }
-  if (result.matches.length) ranking.querySelector('button').click();
+  function refreshPlot() {
+    const showCF = hasMatches && byId('show-cf').checked;
+    const min = Number(value('cf-min')), max = Number(value('cf-max'));
+    const validWindow = min >= 2 && max <= 20 && min < max;
+    byId('cf-heading').hidden = byId('cf-note').hidden = !showCF;
+    const positions = [];
+    cfCells.forEach((cell, i) => {
+      cell.hidden = !showCF;
+      if (!showCF) return;
+      const start = result.matches[i].index * sourceGrid.count;
+      const position = validWindow ? cfCandidate(sourceX, matrix.subarray(start, start + sourceGrid.count), min, max) : null;
+      positions.push(position);
+      cell.textContent = position === null ? '—' : position.toFixed(3);
+    });
+    if (!selected) return;
+    const queryCF = showCF && validWindow ? cfCandidate(query.x, query.y, min, max) : null;
+    const referenceCF = positions[result.matches.indexOf(selected)] ?? null;
+    if (showCF) {
+      const format = candidate => candidate === null ? 'no interior minimum found' : candidate.toFixed(3) + ' µm';
+      byId('cf-note').textContent = validWindow
+        ? 'Query CF (dark): ' + format(queryCF) + ' · Selected reference CF (brown): ' + format(referenceCF)
+        : 'Enter an increasing CF search interval within 2–20 µm.';
+    }
+    drawPlot(result, selected, catalogue.records[selected.index].name, [[queryCF, '#182736'], [referenceCF, '#9a521a']]);
+  }
+  byId('plot-options').oninput = refreshPlot;
   byId('results').hidden = false;
+  refreshPlot();
 }
 
 let running = false;
@@ -424,8 +600,10 @@ async function run(demo) {
       ...DEFAULT_SETTINGS,
       min: Number(value('min')), max: Number(value('max')), method: value('method'),
       resolution: Number(value('resolution')), queryResolution: query.resolution ?? genericResolution,
+      sampling: value('sampling'),
+      filters: {...EMPTY_FILTERS, geometry: value('geometry'), grain: value('grain')},
     };
-    render(searchLibrary(catalogue, matrix, query, settings), catalogue, skipped);
+    render(searchLibrary(catalogue, matrix, query, settings), catalogue, matrix, query, skipped);
   } catch (error) {
     byId('error').textContent = error.message;
     byId('error').hidden = false;
@@ -440,6 +618,21 @@ byId('settings').addEventListener('submit', event => {
   run(false);
 });
 byId('demo').addEventListener('click', () => run(true));
+
+byId('references').addEventListener('change', async () => {
+  const files = Array.from(byId('references').files);
+  try {
+    const catalogueFile = files.find(file => file.name === 'catalogue.json');
+    const records = catalogueFile ? JSON.parse(await catalogueFile.text()).records :
+      files.length ? files.map(file => referenceMetadata(file.name)) : (await loadDefaultLibrary())[0].records;
+    const current = Array.from(byId('references').files);
+    if (files.length === current.length && files.every((file, i) => file === current[i])) {
+      setFilterOptions(records);
+    }
+  } catch {
+    // The normal search path reports malformed or unavailable references.
+  }
+});
 
 loadDefaultLibrary().catch(() => {});
 
