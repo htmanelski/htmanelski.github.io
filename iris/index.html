@@ -24,13 +24,14 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
 <main>
   <a href="/">Henry Manelski</a>
   <h1>IRIS Spectral Matcher</h1>
-  <p>Compare a reflectance spectrum with reference measurements. Your files stay in this browser.</p>
+  <p>Compare a reflectance spectrum with the <a href="https://www.uni-muenster.de/Planetology/en/ifp/ausstattung/iris_spectra_database.html">IRIS spectral library</a>. Your query stays in this browser.</p>
+  <p id="library-status" role="status">Loading the IRIS library…</p>
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
         <small>Original IRIS export or two-column text, CSV or TSV.</small></label>
-      <label>Reference spectra <input id="references" type="file" multiple>
-        <small>Select multiple exports at once. You can also select IRIS's prepared catalogue.json and spectra.f32 together.</small></label>
+      <label>Optional reference files <input id="references" type="file" multiple>
+        <small>Leave empty to search IRIS. Select files to search your own references instead.</small></label>
       <label>Generic files' horizontal units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
       <label>Generic files' reflectance <select id="scale"><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
@@ -40,7 +41,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
     </div>
-    <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try synthetic example</button></div>
+    <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
     <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
   </form>
   <section id="results" hidden>
@@ -251,14 +252,7 @@ async function loadLibrary(files, nativeResolution) {
     const [catalogue, buffer] = await Promise.all([
       catalogueFile.text().then(JSON.parse), matrixFile.arrayBuffer(),
     ]);
-    const {grid: sourceGrid, records} = catalogue;
-    if (sourceGrid?.start !== grid.start || sourceGrid?.step !== grid.step ||
-        sourceGrid?.count !== grid.count || !Array.isArray(records) || !records.length ||
-        !records.every((record, i) => record?.index === i && typeof record.name === 'string') ||
-        buffer.byteLength !== records.length * grid.count * 4) {
-      throw new Error('The prepared catalogue and spectra do not match the expected IRIS format.');
-    }
-    return {library: [catalogue, new Float32Array(buffer)], skipped: []};
+    return {library: preparedLibrary(catalogue, buffer), skipped: []};
   }
   const spectra = [], skipped = [];
   for (const file of files) {
@@ -277,16 +271,67 @@ function parseInput(text, name) {
   return parseSpectrum(text, name, value('axis'), scale);
 }
 
-function syntheticExample() {
-  const x = Array.from({length: grid.count}, (_, i) => grid.start + i * grid.step);
-  const spectrum = (name, center) => ({
-    name, x, y: x.map(v => .15 + .2 * Math.exp(-Math.pow((v - center) / 65, 2))),
-    notes: [], resolution: 4,
-  });
-  const query = spectrum('Synthetic query', 1000);
-  query.y = query.y.map(v => .8 * v + .03);
-  const library = libraryFromSpectra([spectrum('Synthetic A', 1000), spectrum('Synthetic B', 1080)], 4);
-  return {query, library, skipped: []};
+function preparedLibrary(catalogue, buffer) {
+  const {grid: sourceGrid, records} = catalogue;
+  if (sourceGrid?.start !== grid.start || sourceGrid?.step !== grid.step ||
+      sourceGrid?.count !== grid.count || !Array.isArray(records) || !records.length ||
+      !records.every((record, i) => record?.index === i && typeof record.name === 'string') ||
+      buffer.byteLength !== records.length * grid.count * 4) {
+    throw new Error('The prepared catalogue and spectra do not match the expected IRIS format.');
+  }
+  return [catalogue, new Float32Array(buffer)];
+}
+
+let defaultLibrary;
+function loadDefaultLibrary() {
+  if (!defaultLibrary) {
+    const status = byId('library-status');
+    status.textContent = 'Loading the IRIS library…';
+    defaultLibrary = Promise.all([
+      fetchLibraryFile('catalogue.json').then(response => response.json()),
+      loadDefaultSpectra(),
+    ]).then(([catalogue, buffer]) => {
+      const library = preparedLibrary(catalogue, buffer);
+      status.textContent = catalogue.records.length.toLocaleString() + ' IRIS reflectance measurements ready to search.';
+      return library;
+    }).catch(() => {
+      defaultLibrary = undefined;
+      status.textContent = 'Could not load the IRIS library. Select Find matches or Try a quartz spectrum to retry.';
+      throw new Error('The IRIS library could not be loaded. Please try again.');
+    });
+  }
+  return defaultLibrary;
+}
+
+async function loadDefaultSpectra() {
+  // Reassemble the original float32 file byte for byte.
+  const parts = await Promise.all(['spectra.f32.part1', 'spectra.f32.part2'].map(
+    name => fetchLibraryFile(name).then(response => response.arrayBuffer()),
+  ));
+  return new Blob(parts).arrayBuffer();
+}
+
+async function fetchLibraryFile(name) {
+  const response = await fetch('/iris/library/' + name);
+  if (!response.ok) throw new Error('Failed to load ' + name);
+  return response;
+}
+
+function quartzExample([catalogue, matrix]) {
+  const record = catalogue.records.find(r => r.name === 'Quartz' && r.grain === '0-25') ??
+    catalogue.records.find(r => r.name === 'Quartz');
+  if (!record) throw new Error('The reference library does not contain the quartz example.');
+  const x = [], y = [];
+  for (let i = 0; i < catalogue.grid.count; i++) {
+    const reflectance = matrix[record.index * catalogue.grid.count + i];
+    if (!Number.isFinite(reflectance)) continue;
+    x.push(catalogue.grid.start + i * catalogue.grid.step);
+    y.push(reflectance);
+  }
+  return {
+    name: 'IRIS quartz example', x, y, notes: [], resolution: record.resolution,
+    libraryIndex: record.index, sampleId: record.sampleId,
+  };
 }
 
 function drawPlot(result, match, name) {
@@ -368,11 +413,12 @@ async function run(demo) {
     await new Promise(resolve => setTimeout(resolve, 0));
     const genericResolution = Number(value('native'));
     const input = byId('query').files[0];
-    if (!demo && !input) throw new Error('Select a query spectrum or try the synthetic example.');
-    const {query, library, skipped} = demo ? syntheticExample() : {
-      query: parseInput(await input.text(), input.name),
-      ...await loadLibrary(Array.from(byId('references').files), genericResolution),
-    };
+    if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
+    const files = Array.from(byId('references').files);
+    const {library, skipped} = !demo && files.length
+      ? await loadLibrary(files, genericResolution)
+      : {library: await loadDefaultLibrary(), skipped: []};
+    const query = demo ? quartzExample(library) : parseInput(await input.text(), input.name);
     const [catalogue, matrix] = library;
     const settings = {
       ...DEFAULT_SETTINGS,
@@ -394,5 +440,7 @@ byId('settings').addEventListener('submit', event => {
   run(false);
 });
 byId('demo').addEventListener('click', () => run(true));
+
+loadDefaultLibrary().catch(() => {});
 
 </script>
