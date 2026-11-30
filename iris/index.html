@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IRIS Spectral Matcher</title>
+<style>
+body { margin: 0; color: #182736; background: #f5f7f8; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 68rem; margin: auto; padding: 1.5rem; }
+h1 { margin-bottom: .25rem; }
+a { color: #195c7c; }
+form, section { background: white; border: 1px solid #d0dbe1; border-radius: .75rem; padding: 1rem; margin-top: 1rem; }
+.grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+label { display: grid; gap: .2rem; align-content: start; }
+input, select, button { font: inherit; color: inherit; border: 1px solid #859aa7; border-radius: .3rem; padding: .35rem .5rem; min-width: 0; }
+button { cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+button[type=submit] { color: white; background: #195c7c; }
+small { color: #455967; }
+canvas { width: 100%; height: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; overflow-wrap: anywhere; }
+#error { color: #8b2525; }
+</style>
+<main>
+  <a href="/">Henry Manelski</a>
+  <h1>IRIS Spectral Matcher</h1>
+  <p>Compare a reflectance spectrum with reference measurements. Your files stay in this browser.</p>
+  <form id="settings">
+    <div class="grid">
+      <label>Query spectrum <input id="query" type="file">
+        <small>Original IRIS export or two-column text, CSV or TSV.</small></label>
+      <label>Reference spectra <input id="references" type="file" multiple>
+        <small>Select multiple exports at once. You can also select IRIS's prepared catalogue.json and spectra.f32 together.</small></label>
+      <label>Generic files' horizontal units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
+      <label>Generic files' reflectance <select id="scale"><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
+      <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
+      <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
+      <label>Generic files' resolution (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
+        <small>IRIS exports use their recorded resolution. Generic files share this setting.</small></label>
+      <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
+      <label>Matching method <select id="method"></select></label>
+    </div>
+    <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try synthetic example</button></div>
+    <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
+  </form>
+  <section id="results" hidden>
+    <h2>Matches</h2>
+    <p id="summary"></p>
+    <canvas id="plot" width="960" height="400" aria-label="Reflectance versus wavelength for the query and selected match"></canvas>
+    <p id="legend"></p>
+    <table><thead><tr><th scope="col">Reference</th><th scope="col" id="score">Score</th></tr></thead><tbody id="ranking"></tbody></table>
+  </section>
+</main>
+<script type="module">
+                                                                            
+                          
+                                                                                             
+                                                                                              
+                                                                                                          
+                                                                                               
+                                                                                              
+  
+                                                                                                                                                                                              
+                                                                                                                                                                                        
+                                                                                                                                                 
+                                                                                                                                                                                                                  
+                                                                                                                                 
+                                                                                                                                                                                                                                                       
+
+export const METHOD_NAMES                       = {absolute:'Absolute RMSE',shape:'Shape · scale + offset',slope:'Shape · scale + offset + slope',sam:'Spectral angle (SAM)',correlation:'Correlation distance'};
+export const EMPTY_FILTERS         = {search:'',grain:'all',instrument:'all',setup:'all',incidence:'all',emergence:'all',phase:'all',material:'all'};
+export const DEFAULT_SETTINGS          = {method:'shape',min:7,max:14,excludeRanges:'',resolution:8,queryResolution:4,top:10,distinct:true,excludeExact:true,excludeSample:false,filters:EMPTY_FILTERS};
+
+export function parseSpectrum(text       ,name       ,axis                                 ='auto',scale                     ='fraction')          {
+  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/);
+  const marker=lines.findIndex(l=>/Measurement data/i.test(l));
+  const iris=marker>=0;
+  const rows           =[];const notes         =[];
+  const headers         =[];
+  let start=iris?marker+2:0;
+  if(iris && !/wavenumber.*wavelength.*reflectance/i.test(lines[marker+1]||'')) throw new Error('This IRIS table does not contain wavenumber, wavelength and reflectance columns.');
+  for(let i=start;i<lines.length;i++){
+    const line=lines[i].trim();if(!line || /^[#%!]/.test(line)) {headers.push(line);continue;}
+    const cells=line.split(/[\s,;]+/).map(s=>s.replace(/^"|"$/g,''));
+    const row=cells.map(Number);
+    if(!Number.isFinite(row[0])){
+      if(rows.length && /^(nan|inf|[-+]?infinity)/i.test(line))throw new Error(`Invalid coordinate on line ${i+1}.`);
+      if(rows.length) throw new Error(`Unexpected text on line ${i+1}; remove footnotes below the data.`);
+      headers.push(line);continue;
+    }
+    const expected=iris?3:2;
+    if(row.length!==expected || row.some(v=>!Number.isFinite(v)))throw new Error(`Line ${i+1}: expected ${expected} numeric columns. For CSV, use decimal points.`);
+    if(row[0]<=0)throw new Error(`Line ${i+1}: spectral coordinates must be positive.`);
+    if(iris && Math.abs(10000/row[0]-row[1])>Math.max(1e-4,row[1]*1e-4))throw new Error(`Line ${i+1}: the IRIS wavelength and wavenumber columns disagree. Please verify the source file.`);
+    rows.push(row);
+  }
+  if(rows.length<20)throw new Error('At least 20 numeric spectral points are needed. Use two columns, or an original three-column IRIS file.');
+  if(rows.length>200000)throw new Error('This prototype accepts up to 200,000 spectral points.');
+  let useWave=axis==='wavelength';
+  if(!iris && axis==='auto'){
+    const header=headers.join(' ').toLowerCase();
+    if(/wavenumber|cm\s*[-^−]?\s*1/.test(header))useWave=false;
+    else if(/wavelength|micron|µm|μm|\bum\b/.test(header))useWave=true;
+    else {useWave=rows[Math.floor(rows.length/2)][0]<100;notes.push(`Horizontal units inferred as ${useWave?'µm':'cm⁻¹'}; verify the axis setting.`);}
+  }
+  if(!iris && /radiance|emissivity|absorbance|transmittance/i.test(headers.join(' ')))throw new Error('This file appears to contain radiance, emissivity, absorbance or transmittance. The current library supports reflectance comparisons only.');
+  const divisor=scale==='percent'?100:1;
+  const pairs=rows.map(r=>[iris?r[0]:useWave?10000/r[0]:r[0],r[iris?2:1]/divisor]).sort((a,b)=>a[0]-b[0]);
+  const x         =[], y         =[];let duplicates=0;
+  for(let i=0;i<pairs.length;){let j=i+1,sum=pairs[i][1];while(j<pairs.length && pairs[j][0]===pairs[i][0]){sum+=pairs[j][1];j++;duplicates++;}x.push(pairs[i][0]);y.push(sum/(j-i));i=j;}
+  if(x.length<20)throw new Error('At least 20 distinct coordinates are needed.');
+  if(duplicates)notes.push(`${duplicates} duplicate coordinates were averaged.`);
+  if(y.some(v=>v<0 || v>1))notes.push('Some values are outside 0–1. They are preserved; verify fraction vs percent and the measurement convention.');
+  const resLine=iris?lines.slice(0,marker).find(l=>/^Resolution\s/.test(l)):undefined;
+  const resolution=resLine?Number(resLine.trim().split(/\s+/)[1]):undefined;
+  return {name,x,y,notes,resolution:Number.isFinite(resolution)?resolution:undefined,sampleId:iris?lines[1].trim():undefined,axisLabel:iris?'IRIS wavenumber column':useWave?'Wavelength (µm)':'Wavenumber (cm⁻¹)',transformKey:`${axis}/${scale}`};
+}
+
+export function median(values         ){const s=[...values].sort((a,b)=>a-b);return s.length%2?s[s.length>>1]:(s[s.length/2-1]+s[s.length/2])/2;}
+export function resample(spectrum         ,grid                  )              {
+  const {x,y}=spectrum;const out=new Float64Array(grid.count).fill(NaN);
+  const maxGap=Math.max(8,3*median(x.slice(1).map((v,i)=>v-x[i])));
+  let j=0;
+  for(let i=0;i<out.length;i++){
+    const value=grid.start+i*grid.step;
+    if(value<x[0] || value>x[x.length-1])continue;
+    while(j<x.length-2 && x[j+1]<value)j++;
+    if(x[j+1]-x[j]>maxGap)continue;
+    const t=(value-x[j])/(x[j+1]-x[j]);out[i]=y[j]*(1-t)+y[j+1]*t;
+  }return out;
+}
+
+export function gaussianKernel(native       ,target       ,step       ){
+  if(target<native-1e-9)throw new Error('The comparison resolution cannot be finer than the input resolution.');
+  const sigma=Math.sqrt(Math.max(0,target*target-native*native))/2.354820045/step;
+  if(sigma<.15)return [1];
+  const radius=Math.ceil(3*sigma);const weights=Array.from({length:2*radius+1},(_,i)=>Math.exp(-.5*((i-radius)/sigma)**2));const sum=weights.reduce((a,b)=>a+b,0);return weights.map(v=>v/sum);
+}
+function smoothed(values                  ,index       ,weights         ){
+  let sum=0;const radius=weights.length>>1;
+  for(let j=0;j<weights.length;j++){const k=index+j-radius;if(k<0 || k>=values.length || !Number.isFinite(values[k]))return NaN;sum+=values[k]*weights[j];}return sum;
+}
+export function parseExclusions(text       )                   {
+  if(!text.trim())return [];
+  return text.split(/[;,]/).map(part=>{const m=part.trim().match(/^(\d*\.?\d+)\s*[-–]\s*(\d*\.?\d+)$/);if(!m)throw new Error('Excluded ranges should look like 8.0–8.2, 12.5–12.8 (µm).');const a=Number(m[1]),b=Number(m[2]);if(!(a>0 && b>a))throw new Error('Each excluded interval needs a positive lower value smaller than its upper value.');return [a,b];});
+}
+export function matchesFilters(r           ,f        ){
+  if(f.search && !`${r.name} ${r.sampleId} ${r.comment}`.toLowerCase().includes(f.search.toLowerCase()))return false;
+  for(const key of ['grain','instrument','setup','phase','material']         )if(f[key]!=='all' && r[key]!==f[key])return false;
+  for(const key of ['incidence','emergence']         )if(f[key]!=='all' && String(r[key]??'unknown')!==f[key])return false;
+  return true;
+}
+
+export function fitSpectrum(q         ,s         ,x         ,method       ){
+  const n=q.length;if(n!==s.length || n!==x.length || n<3)throw new Error('Matching arrays must have equal lengths.');
+  const mean=(v         )=>v.reduce((a,b)=>a+b,0)/n;
+  const qm=mean(q),sm=mean(s),xm=mean(x);
+  const z=x.map(v=>v-xm);const zz=z.reduce((a,v)=>a+v*v,0);
+  const qSlope=method==='slope'?q.reduce((a,v,i)=>a+(v-qm)*z[i],0)/zz:0;
+  const sSlope=method==='slope'?s.reduce((a,v,i)=>a+(v-sm)*z[i],0)/zz:0;
+  let ss=0,qq=0,qs=0,rawSS=0,rawQQ=0,rawQS=0;
+  for(let i=0;i<n;i++){const a=s[i]-sm-sSlope*z[i],b=q[i]-qm-qSlope*z[i];ss+=a*a;qq+=b*b;qs+=a*b;rawSS+=s[i]*s[i];rawQQ+=q[i]*q[i];rawQS+=s[i]*q[i];}
+  let scale=1,offset=0,slope=0;
+  if(method==='shape' || method==='slope'){
+    if(ss<1e-18 || qq<1e-18)return null;
+    scale=Math.max(0,qs/ss);offset=qm-scale*sm;slope=qSlope-scale*sSlope;
+    if(scale===0)return null;
+  }
+  const fitted=s.map((v,i)=>scale*v+offset+slope*z[i]);
+  const rmse=Math.sqrt(q.reduce((a,v,i)=>a+(v-fitted[i])**2,0)/n);
+  let score=rmse;
+  if(method==='sam'){if(rawSS<1e-18 || rawQQ<1e-18)return null;score=Math.acos(Math.max(-1,Math.min(1,rawQS/Math.sqrt(rawSS*rawQQ))))*180/Math.PI;}
+  if(method==='correlation'){if(ss<1e-18 || qq<1e-18)return null;score=1-Math.max(-1,Math.min(1,qs/Math.sqrt(ss*qq)));}
+  return {score,rmse,scale,offset,slope,fitted};
+}
+
+export function searchLibrary(catalogue          ,matrix             ,query         ,settings         )              {
+  const started=performance.now();const {grid,records}=catalogue;
+  if(!(settings.min>=2 && settings.max<=20 && settings.min<settings.max))throw new Error('Choose an increasing wavelength interval within 2–20 µm.');
+  if(!(settings.queryResolution>0 && settings.resolution>=settings.queryResolution && settings.resolution<=64))throw new Error('Comparison resolution must be at least the input resolution and no larger than 64 cm⁻¹.');
+  if(!(settings.top>=1 && settings.top<=50))throw new Error('Choose between 1 and 50 matches.');
+  if(matrix.length!==records.length*grid.count)throw new Error('The library data and catalogue do not agree. Reload the library.');
+  const warnings=[...query.notes];
+  const excludes=parseExclusions(settings.excludeRanges);
+  const stride=Math.max(1,Math.round(settings.resolution/(2*grid.step)));
+  const indices         =[];
+  for(let i=0;i<grid.count;i+=stride){const wave=10000/(grid.start+i*grid.step);if(wave>=settings.min && wave<=settings.max && !excludes.some(([a,b])=>wave>=a && wave<=b))indices.push(i);}
+  if(indices.length<20)throw new Error('This interval leaves fewer than 20 comparison points. Widen the interval or reduce masking.');
+  const source=resample(query,grid);const qKernel=gaussianKernel(settings.queryResolution,settings.resolution,grid.step);
+  const q=indices.map(i=>smoothed(source,i,qKernel));
+  if(q.some(v=>!Number.isFinite(v)))throw new Error('The input does not cover the entire selected interval (including smoothing margins), or contains a gap. Narrow the range or mask the gap.');
+  const x=indices.map(i=>grid.start+i*grid.step);
+  const qm=q.reduce((a,b)=>a+b,0)/q.length;
+  const qStd=Math.sqrt(q.reduce((a,b)=>a+(b-qm)**2,0)/q.length);
+  if(qStd<1e-7 && settings.method!=='absolute')throw new Error('The input is effectively featureless over this interval. Shape matching would not be meaningful.');
+  if(qStd<.001)warnings.push('Low spectral contrast: small differences or noise may change the ranking.');
+  if(!query.resolution)warnings.push(`Input resolution is user-specified (${settings.queryResolution} cm⁻¹); verify this against the measurement.`);
+  else if(query.resolution!==settings.queryResolution)warnings.push(`The input resolution overrides its ${query.resolution} cm⁻¹ header value. Verify the override.`);
+  const measuredSpacing=median(query.x.slice(1).map((v,i)=>v-query.x[i]));
+  if(measuredSpacing>settings.resolution/2)throw new Error(`The input is too sparsely sampled for this comparison resolution. Use at least ${Math.ceil(measuredSpacing*2)} cm⁻¹.`);
+  const matches        =[];let eligible=0,compared=0,excludedCoverage=0,excludedResolution=0,excludedIdentity=0;
+  const kernels=new Map                 ();
+  for(const r of records){
+    if(!matchesFilters(r,settings.filters))continue;eligible++;
+    if((settings.excludeExact && (r.index===query.libraryIndex || r.sha256===query.sha256)) || (settings.excludeSample && query.sampleId && r.sampleId===query.sampleId)){excludedIdentity++;continue;}
+    if(!r.resolution || r.resolution>settings.resolution || r.spacing>settings.resolution/2){excludedResolution++;continue;}
+    if(!kernels.has(r.resolution))kernels.set(r.resolution,gaussianKernel(r.resolution,settings.resolution,grid.step));
+    const row=matrix.subarray(r.index*grid.count,(r.index+1)*grid.count);
+    const s=indices.map(i=>smoothed(row,i,kernels.get(r.resolution ) ));
+    if(s.some(v=>!Number.isFinite(v))){excludedCoverage++;continue;}
+    if(settings.excludeExact && s.every((v,i)=>Math.abs(v-q[i])<1e-10)){excludedIdentity++;continue;}
+    const fit=fitSpectrum(q,s,x,settings.method);if(!fit)continue;compared++;
+    matches.push({index:r.index,...fit,raw:s});
+  }
+  matches.sort((a,b)=>a.score-b.score || a.index-b.index);
+  const seen=new Set        ();const selected        =[];
+  for(const match of matches){const id=records[match.index].sampleId;if(settings.distinct && seen.has(id))continue;selected.push(match);seen.add(id);if(selected.length>=settings.top)break;}
+  if(!selected.length)warnings.push('No eligible matches. Relax filters or choose an interval covered by more spectra.');
+  if(selected[0] && ['shape','slope','absolute'].includes(settings.method) && selected[0].rmse>=qStd)warnings.push('Even the closest match leaves an error at least as large as the input’s spectral variation. Inspect the residual carefully.');
+  return {matches:selected,x,query:q,eligible,compared,excludedCoverage,excludedResolution,excludedIdentity,warnings,elapsedMs:performance.now()-started,settings,queryName:query.name};
+}
+
+const byId = id => document.getElementById(id);
+const value = id => byId(id).value;
+const grid = {start: 500, step: 2, count: 2251};
+const methods = byId('method');
+for (const [key, name] of Object.entries(METHOD_NAMES)) methods.add(new Option(name, key));
+methods.value = DEFAULT_SETTINGS.method;
+
+function libraryFromSpectra(spectra, nativeResolution) {
+  const matrix = new Float32Array(spectra.length * grid.count);
+  const records = spectra.map((spectrum, index) => {
+    matrix.set(resample(spectrum, grid), index * grid.count);
+    return {
+      index, name: spectrum.name, sampleId: spectrum.sampleId || spectrum.name,
+      sha256: null,
+      resolution: spectrum.resolution ?? nativeResolution,
+      spacing: median(spectrum.x.slice(1).map((x, i) => x - spectrum.x[i])),
+    };
+  });
+  return [{grid, records}, matrix];
+}
+
+async function loadLibrary(files, nativeResolution) {
+  const catalogueFile = files.find(file => file.name === 'catalogue.json');
+  const matrixFile = files.find(file => file.name === 'spectra.f32');
+  if (catalogueFile || matrixFile) {
+    if (files.length !== 2 || !catalogueFile || !matrixFile) {
+      throw new Error('Select only catalogue.json and spectra.f32 together.');
+    }
+    const [catalogue, buffer] = await Promise.all([
+      catalogueFile.text().then(JSON.parse), matrixFile.arrayBuffer(),
+    ]);
+    const {grid: sourceGrid, records} = catalogue;
+    if (sourceGrid?.start !== grid.start || sourceGrid?.step !== grid.step ||
+        sourceGrid?.count !== grid.count || !Array.isArray(records) || !records.length ||
+        !records.every((record, i) => record?.index === i && typeof record.name === 'string') ||
+        buffer.byteLength !== records.length * grid.count * 4) {
+      throw new Error('The prepared catalogue and spectra do not match the expected IRIS format.');
+    }
+    return {library: [catalogue, new Float32Array(buffer)], skipped: []};
+  }
+  const spectra = [], skipped = [];
+  for (const file of files) {
+    try {
+      spectra.push(parseInput(await file.text(), file.name));
+    } catch (error) {
+      skipped.push(file.name + ' (' + error.message + ')');
+    }
+  }
+  if (!spectra.length) throw new Error('No readable references. ' + (skipped[0] || 'Choose reference files.'));
+  return {library: libraryFromSpectra(spectra, nativeResolution), skipped};
+}
+
+function parseInput(text, name) {
+  const scale = /Measurement data/i.test(text) ? 'fraction' : value('scale');
+  return parseSpectrum(text, name, value('axis'), scale);
+}
+
+function syntheticExample() {
+  const x = Array.from({length: grid.count}, (_, i) => grid.start + i * grid.step);
+  const spectrum = (name, center) => ({
+    name, x, y: x.map(v => .15 + .2 * Math.exp(-Math.pow((v - center) / 65, 2))),
+    notes: [], resolution: 4,
+  });
+  const query = spectrum('Synthetic query', 1000);
+  query.y = query.y.map(v => .8 * v + .03);
+  const library = libraryFromSpectra([spectrum('Synthetic A', 1000), spectrum('Synthetic B', 1080)], 4);
+  return {query, library, skipped: []};
+}
+
+function drawPlot(result, match, name) {
+  const canvas = byId('plot'), ctx = canvas.getContext('2d');
+  const left = 70, top = 25, width = 860, height = 310;
+  const wavelengths = result.x.map(x => 10000 / x);
+  const lines = [result.query, match.fitted, match.raw];
+  const colors = ['#182736', '#087e88', '#9a521a'];
+  const minX = wavelengths.at(-1), maxX = wavelengths[0];
+  const values = lines.flat();
+  const minY = Math.min(...values), spanY = Math.max(1e-6, Math.max(...values) - minY);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = '16px system-ui';
+  ctx.fillStyle = colors[0];
+  ctx.strokeStyle = '#d0dbe1';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const fraction = i / 4, x = left + width * fraction, y = top + height * (1 - fraction);
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(left + width, y);
+    ctx.stroke();
+    ctx.fillText((minY + spanY * fraction).toFixed(3), 8, y + 5);
+    ctx.fillText((minX + (maxX - minX) * fraction).toFixed(2), x - 16, top + height + 25);
+  }
+  ctx.fillText('Reflectance', 8, 17);
+  ctx.fillText('Wavelength (µm)', 430, 389);
+  lines.forEach((line, j) => {
+    ctx.lineWidth = j === 0 ? 3 : 2;
+    ctx.strokeStyle = colors[j];
+    ctx.setLineDash(j === 0 ? [] : j === 1 ? [8, 4] : [2, 5]);
+    ctx.beginPath();
+    line.forEach((y, i) => {
+      ctx[i === 0 ? 'moveTo' : 'lineTo'](
+        left + width * (wavelengths[i] - minX) / (maxX - minX),
+        top + height * (1 - (y - minY) / spanY),
+      );
+    });
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  const legend = 'Dark solid: query · Teal dashed: fitted ' + name + ' · Brown dotted: original reference at comparison resolution';
+  byId('legend').textContent = legend;
+  canvas.setAttribute('aria-label', legend);
+}
+
+function render(result, catalogue, skipped) {
+  const ranking = byId('ranking');
+  ranking.replaceChildren();
+  byId('plot').hidden = !result.matches.length;
+  byId('legend').hidden = !result.matches.length;
+  byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
+  byId('summary').textContent = [
+    result.queryName + ' · ' + result.compared + ' of ' + catalogue.records.length + ' references scored.',
+    ...result.warnings,
+    ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
+  ].join(' ');
+  for (const match of result.matches) {
+    const record = catalogue.records[match.index];
+    const row = ranking.insertRow();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = record.name + (record.grain ? ' · ' + record.grain + ' µm' : '');
+    button.addEventListener('click', () => drawPlot(result, match, record.name));
+    row.insertCell().append(button);
+    row.insertCell().textContent = match.score.toPrecision(4);
+  }
+  if (result.matches.length) ranking.querySelector('button').click();
+  byId('results').hidden = false;
+}
+
+let running = false;
+async function run(demo) {
+  if (running || !byId('settings').reportValidity()) return;
+  running = true;
+  byId('results').hidden = byId('error').hidden = true;
+  byId('status').textContent = 'Matching spectra…';
+  try {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const genericResolution = Number(value('native'));
+    const input = byId('query').files[0];
+    if (!demo && !input) throw new Error('Select a query spectrum or try the synthetic example.');
+    const {query, library, skipped} = demo ? syntheticExample() : {
+      query: parseInput(await input.text(), input.name),
+      ...await loadLibrary(Array.from(byId('references').files), genericResolution),
+    };
+    const [catalogue, matrix] = library;
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      min: Number(value('min')), max: Number(value('max')), method: value('method'),
+      resolution: Number(value('resolution')), queryResolution: query.resolution ?? genericResolution,
+    };
+    render(searchLibrary(catalogue, matrix, query, settings), catalogue, skipped);
+  } catch (error) {
+    byId('error').textContent = error.message;
+    byId('error').hidden = false;
+  } finally {
+    byId('status').textContent = '';
+    running = false;
+  }
+}
+
+byId('settings').addEventListener('submit', event => {
+  event.preventDefault();
+  run(false);
+});
+byId('demo').addEventListener('click', () => run(true));
+
+</script>
