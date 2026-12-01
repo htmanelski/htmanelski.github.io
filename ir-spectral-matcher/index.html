@@ -83,6 +83,8 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
         <label>CF search end (µm) <input id="cf-max" type="number" min="2" max="20" step="any" value="10.5"></label>
       </div>
       <small>CF candidates are interior reflectance minima before fitting or MERTIS resampling. Change the search window if it includes another absorption feature.</small>
+      <div class="actions"><button id="save-plot" type="button">Download PNG · 400 dpi</button></div>
+      <p id="download-status" role="status" hidden></p>
     </details>
     <p id="cf-note" hidden></p>
     <canvas id="plot" width="960" height="400" aria-label="Reflectance versus wavelength for the query and selected match"></canvas>
@@ -496,8 +498,9 @@ function fontSize(id, fallback, max) {
   return size >= 8 && size <= max ? size : fallback;
 }
 
-function drawPlot(result, match, name, markers) {
-  const canvas = byId('plot'), ctx = canvas.getContext('2d');
+function drawPlot(result, match, name, markers, output) {
+  const canvas = byId('plot');
+  const ctx = (output || canvas).getContext('2d');
   const labelSize = fontSize('label-size', 18, 40);
   const tickSize = fontSize('tick-size', 16, 32);
   const left = 44 + labelSize + 3.3 * tickSize, top = 25;
@@ -511,7 +514,7 @@ function drawPlot(result, match, name, markers) {
   const minY = Math.min(...values), spanY = Math.max(1e-6, Math.max(...values) - minY);
   const toX = x => left + width * (x - minX) / (maxX - minX);
   const toY = y => top + height * (1 - (y - minY) / spanY);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!output) ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (byId('shade-mertis').checked) {
     const start = Math.max(7, minX), end = Math.min(14, maxX);
     if (end > start) {
@@ -562,9 +565,81 @@ function drawPlot(result, match, name, markers) {
   });
   ctx.setLineDash([]);
   const legend = 'Dark solid: query · Teal dashed: fitted ' + name + ' · Brown dotted: unadjusted reference at comparison resolution';
+  if (output) return legend;
   byId('legend').textContent = legend;
   byId('legend').style.fontSize = fontSize('legend-size', 16, 36) + 'px';
   canvas.setAttribute('aria-label', value('ylabel') + ' vs. ' + value('xlabel') + '. ' + legend);
+}
+
+async function setPngResolution(blob, dpi) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  // A pHYs chunk stores horizontal and vertical pixels per metre.
+  const chunk = new Uint8Array(21);
+  const fields = new DataView(chunk.buffer);
+  const pixelsPerMetre = Math.round(dpi / 0.0254);
+  fields.setUint32(0, 9);
+  chunk.set([112, 72, 89, 115], 4);
+  fields.setUint32(8, pixelsPerMetre);
+  fields.setUint32(12, pixelsPerMetre);
+  chunk[16] = 1;
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, 17)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  fields.setUint32(17, crc ^ 0xffffffff);
+  // Replace browser-generated resolution metadata, or insert after IHDR.
+  for (let offset = 33; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset);
+    if (view.getUint32(offset + 4) === 0x70485973) {
+      return new Blob([bytes.subarray(0, offset), chunk, bytes.subarray(offset + length + 12)], {type: 'image/png'});
+    }
+    offset += length + 12;
+  }
+  return new Blob([bytes.subarray(0, 33), chunk, bytes.subarray(33)], {type: 'image/png'});
+}
+
+async function downloadPlot(result, match, name, markers, cfNote) {
+  const plot = byId('plot');
+  const output = document.createElement('canvas');
+  const legendSize = fontSize('legend-size', 16, 36);
+  const scale = 4;
+  output.width = plot.width * scale;
+  output.height = (plot.height + (cfNote ? 4 : 3) * (legendSize + 6) + 20) * scale;
+  const ctx = output.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, output.width / scale, output.height / scale);
+  drawPlot(result, match, name, markers, output);
+
+  ctx.font = legendSize + 'px system-ui';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const lines = [
+    ['#182736', 'Query: ' + result.queryName],
+    ['#087e88', 'Fitted reference: ' + name],
+    ['#9a521a', 'Unadjusted reference at comparison resolution'],
+  ];
+  if (cfNote) lines.push(['#182736', cfNote]);
+  lines.forEach(([color, label], index) => {
+    ctx.fillStyle = color;
+    ctx.fillText(label, 30, plot.height + 12 + index * (legendSize + 6), plot.width - 60);
+  });
+
+  const image = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
+  if (!image) throw new Error('PNG encoding failed.');
+  const url = URL.createObjectURL(await setPngResolution(image, 400));
+  const link = document.createElement('a');
+  const filename = name.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  link.href = url;
+  link.download = 'ir-spectrum-' + (filename || 'match') + '.png';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 function sourceRecordUrl(record) {
@@ -648,7 +723,23 @@ function render(result, catalogue, matrix, query, skipped) {
         ? 'Query CF (dark): ' + format(queryCF) + ' · Selected reference CF (brown): ' + format(referenceCF)
         : 'Enter an increasing CF search interval within 2–20 µm.';
     }
-    drawPlot(result, selected, catalogue.records[selected.index].name, [[queryCF, '#182736'], [referenceCF, '#9a521a']]);
+    const name = catalogue.records[selected.index].name;
+    const markers = [[queryCF, '#182736'], [referenceCF, '#9a521a']];
+    drawPlot(result, selected, name, markers);
+    byId('save-plot').onclick = async () => {
+      const button = byId('save-plot');
+      const status = byId('download-status');
+      status.hidden = true;
+      button.disabled = true;
+      try {
+        await downloadPlot(result, selected, name, markers, showCF ? byId('cf-note').textContent : '');
+      } catch {
+        status.textContent = 'Could not download the plot. Please try again.';
+        status.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    };
   }
   byId('plot-options').oninput = refreshPlot;
   byId('results').hidden = false;
