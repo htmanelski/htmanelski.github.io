@@ -28,13 +28,19 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
   <a href="/">Henry Manelski</a>
   <h1>IRIS Spectral Matcher</h1>
   <p>Compare a reflectance spectrum with the <a href="https://www.uni-muenster.de/Planetology/en/ifp/ausstattung/iris_spectra_database.html">IRIS spectral library</a>. Your query stays in this browser.</p>
+  <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
   <p id="library-status" role="status">Loading the IRIS library…</p>
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
         <small>Original IRIS export or two-column text, CSV or TSV.</small></label>
+      <label>Reference library <select id="library-source">
+        <option value="both" selected>IRIS + RELAB</option>
+        <option value="iris">IRIS only</option>
+        <option value="relab">RELAB only</option>
+      </select></label>
       <label>Optional reference files <input id="references" type="file" multiple>
-        <small>Leave empty to search IRIS. Select files to search your own references instead.</small></label>
+        <small>Select files to override the built-in library for your search.</small></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
       <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
@@ -370,40 +376,83 @@ function preparedLibrary(catalogue, buffer) {
   return [catalogue, new Float32Array(buffer)];
 }
 
-let defaultLibrary;
-function loadDefaultLibrary() {
-  if (!defaultLibrary) {
-    const status = byId('library-status');
-    status.textContent = 'Loading the IRIS library…';
-    defaultLibrary = Promise.all([
-      fetchLibraryFile('catalogue.json').then(response => response.json()),
-      loadDefaultSpectra(),
-    ]).then(([catalogue, buffer]) => {
-      const library = preparedLibrary(catalogue, buffer);
-      if (!byId('references').files.length) setFilterOptions(catalogue.records);
-      status.textContent = catalogue.records.length.toLocaleString() + ' IRIS reflectance measurements ready to search.';
-      return library;
-    }).catch(() => {
-      defaultLibrary = undefined;
-      status.textContent = 'Could not load the IRIS library. Select Find matches or Try a quartz spectrum to retry.';
-      throw new Error('The IRIS library could not be loaded. Please try again.');
-    });
+const builtInLibraries = new Map();
+
+function loadBuiltIn(name) {
+  if (!builtInLibraries.has(name)) {
+    const load = name === 'both'
+      ? Promise.all([loadBuiltIn('iris'), loadBuiltIn('relab')]).then(combineLibraries)
+      : loadSource(name);
+    builtInLibraries.set(name, load.catch(error => {
+      builtInLibraries.delete(name);
+      throw error;
+    }));
   }
-  return defaultLibrary;
+  return builtInLibraries.get(name);
 }
 
-async function loadDefaultSpectra() {
-  // Reassemble the original float32 file byte for byte.
-  const parts = await Promise.all(['spectra.f32.part1', 'spectra.f32.part2'].map(
-    name => fetchLibraryFile(name).then(response => response.arrayBuffer()),
+async function loadSource(name) {
+  const path = name === 'iris' ? '/iris/library/' : '/iris/library/relab/';
+  const [catalogue, buffer] = await Promise.all([
+    fetchLibraryFile(path + 'catalogue.json').then(response => response.json()),
+    loadSpectra(path, name),
+  ]);
+  if (name === 'iris') {
+    for (const record of catalogue.records) record.source = 'IRIS';
+  }
+  return preparedLibrary(catalogue, buffer);
+}
+
+function combineLibraries([[iris, irisMatrix], [relab, relabMatrix]]) {
+  const matrix = new Float32Array(irisMatrix.length + relabMatrix.length);
+  matrix.set(irisMatrix);
+  matrix.set(relabMatrix, irisMatrix.length);
+  const records = [...iris.records, ...relab.records.map((record, i) => ({
+    ...record, index: iris.records.length + i,
+  }))];
+  return [{grid: iris.grid, records}, matrix];
+}
+
+async function loadSpectra(path, name) {
+  const stem = name === 'iris' ? 'spectra.f32.part' : 'spectra.f32.gz.part';
+  const count = name === 'iris' ? 2 : 6;
+  const parts = await Promise.all(Array.from({length: count}, (_, i) =>
+    fetchLibraryFile(path + stem + (i + 1)).then(response => response.arrayBuffer()),
   ));
-  return new Blob(parts).arrayBuffer();
+  const blob = new Blob(parts);
+  if (name === 'iris') return blob.arrayBuffer();
+  const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).arrayBuffer();
 }
 
-async function fetchLibraryFile(name) {
-  const response = await fetch('/iris/library/' + name);
-  if (!response.ok) throw new Error('Failed to load ' + name);
+async function fetchLibraryFile(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Failed to load ' + url.split('/').at(-1));
   return response;
+}
+
+const sourceNames = {both: 'IRIS + RELAB', iris: 'IRIS', relab: 'RELAB'};
+let librarySelection = 0;
+async function refreshLibrarySelection() {
+  const ticket = ++librarySelection;
+  byId('results').hidden = byId('error').hidden = true;
+  const files = Array.from(byId('references').files);
+  const source = value('library-source');
+  const status = byId('library-status');
+  byId('library-source').disabled = !!files.length || running;
+  status.textContent = files.length ? 'Using your selected reference files.' : 'Loading ' + sourceNames[source] + '…';
+  try {
+    const catalogueFile = files.find(file => file.name === 'catalogue.json');
+    const records = catalogueFile ? JSON.parse(await catalogueFile.text()).records :
+      files.length ? files.map(file => referenceMetadata(file.name)) : (await loadBuiltIn(source))[0].records;
+    if (ticket !== librarySelection) return;
+    setFilterOptions(records);
+    if (!files.length) status.textContent = records.length.toLocaleString() + ' ' + sourceNames[source] + ' reflectance measurements ready to search.';
+  } catch {
+    if (ticket !== librarySelection) return;
+    setFilterOptions([]);
+    status.textContent = 'Could not load the reference library. Select Find matches to retry.';
+  }
 }
 
 function quartzExample([catalogue, matrix]) {
@@ -540,7 +589,7 @@ function render(result, catalogue, matrix, query, skipped) {
     const button = document.createElement('button');
     button.type = 'button';
     const grain = record.grain && !/unspecified/i.test(record.grain) ? record.grain + ' µm' : record.grain;
-    button.textContent = [record.name, grain, geometryLabel(record)].filter(Boolean).join(' · ');
+    button.textContent = [record.name, record.source, grain, geometryLabel(record)].filter(Boolean).join(' · ');
     button.addEventListener('click', () => {
       selected = match;
       refreshPlot();
@@ -583,6 +632,8 @@ let running = false;
 async function run(demo) {
   if (running || !byId('settings').reportValidity()) return;
   running = true;
+  byId('library-source').disabled = true;
+  byId('references').disabled = true;
   byId('results').hidden = byId('error').hidden = true;
   byId('status').textContent = 'Matching spectra…';
   try {
@@ -591,10 +642,16 @@ async function run(demo) {
     const input = byId('query').files[0];
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
     const files = Array.from(byId('references').files);
-    const {library, skipped} = !demo && files.length
+    const source = value('library-source');
+    const {library, skipped} = files.length
       ? await loadLibrary(files, genericResolution)
-      : {library: await loadDefaultLibrary(), skipped: []};
-    const query = demo ? quartzExample(library) : parseInput(await input.text(), input.name);
+      : {library: await loadBuiltIn(source), skipped: []};
+    setFilterOptions(library[0].records);
+    if (!files.length) byId('library-status').textContent =
+      library[0].records.length.toLocaleString() + ' ' + sourceNames[source] + ' reflectance measurements ready to search.';
+    const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
+    // The quartz example index is an identity only if the search includes the original IRIS rows.
+    if (demo && (files.length || source === 'relab')) delete query.libraryIndex;
     const [catalogue, matrix] = library;
     const settings = {
       ...DEFAULT_SETTINGS,
@@ -610,6 +667,8 @@ async function run(demo) {
   } finally {
     byId('status').textContent = '';
     running = false;
+    byId('references').disabled = false;
+    byId('library-source').disabled = !!byId('references').files.length;
   }
 }
 
@@ -619,21 +678,9 @@ byId('settings').addEventListener('submit', event => {
 });
 byId('demo').addEventListener('click', () => run(true));
 
-byId('references').addEventListener('change', async () => {
-  const files = Array.from(byId('references').files);
-  try {
-    const catalogueFile = files.find(file => file.name === 'catalogue.json');
-    const records = catalogueFile ? JSON.parse(await catalogueFile.text()).records :
-      files.length ? files.map(file => referenceMetadata(file.name)) : (await loadDefaultLibrary())[0].records;
-    const current = Array.from(byId('references').files);
-    if (files.length === current.length && files.every((file, i) => file === current[i])) {
-      setFilterOptions(records);
-    }
-  } catch {
-    // The normal search path reports malformed or unavailable references.
-  }
-});
+byId('references').addEventListener('change', refreshLibrarySelection);
+byId('library-source').addEventListener('change', refreshLibrarySelection);
 
-loadDefaultLibrary().catch(() => {});
+refreshLibrarySelection();
 
 </script>
