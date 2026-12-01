@@ -498,6 +498,21 @@ function fontSize(id, fallback, max) {
   return size >= 8 && size <= max ? size : fallback;
 }
 
+function plotSeries(result, match, name) {
+  const hasFit = ['shape', 'slope'].includes(result.settings.method);
+  return [
+    {values: result.query, color: '#182736', dash: [], width: 3,
+      legend: 'Dark solid: query', label: 'Query: ' + result.queryName},
+    ...(hasFit ? [{values: match.fitted, color: '#087e88', dash: [8, 4], width: 2,
+      legend: 'Teal dashed: fitted ' + name, label: 'Fitted reference: ' + name}] : []),
+    {values: match.raw, color: '#9a521a', dash: [2, 5], width: 2,
+      legend: hasFit ? 'Brown dotted: unadjusted reference at comparison resolution'
+        : 'Brown dotted: ' + name + ' at comparison resolution',
+      label: hasFit ? 'Unadjusted reference at comparison resolution'
+        : 'Reference: ' + name + ' at comparison resolution'},
+  ];
+}
+
 function drawPlot(result, match, name, markers, output) {
   const canvas = byId('plot');
   const ctx = (output || canvas).getContext('2d');
@@ -507,10 +522,9 @@ function drawPlot(result, match, name, markers, output) {
   const width = canvas.width - left - (2 * tickSize + 12);
   const height = canvas.height - top - tickSize - labelSize - 28;
   const wavelengths = result.x.map(x => 10000 / x);
-  const lines = [result.query, match.fitted, match.raw];
-  const colors = ['#182736', '#087e88', '#9a521a'];
+  const series = plotSeries(result, match, name);
   const minX = wavelengths.at(-1), maxX = wavelengths[0];
-  const values = lines.flat();
+  const values = series.flatMap(line => line.values);
   const minY = Math.min(...values), spanY = Math.max(1e-6, Math.max(...values) - minY);
   const toX = x => left + width * (x - minX) / (maxX - minX);
   const toY = y => top + height * (1 - (y - minY) / spanY);
@@ -523,7 +537,7 @@ function drawPlot(result, match, name, markers, output) {
     }
   }
   ctx.font = tickSize + 'px system-ui';
-  ctx.fillStyle = colors[0];
+  ctx.fillStyle = series[0].color;
   ctx.strokeStyle = '#d0dbe1';
   ctx.lineWidth = 1;
   ctx.textBaseline = 'middle';
@@ -555,16 +569,16 @@ function drawPlot(result, match, name, markers, output) {
     ctx.lineTo(toX(position), top + height);
     ctx.stroke();
   }
-  lines.forEach((line, j) => {
-    ctx.lineWidth = j === 0 ? 3 : 2;
-    ctx.strokeStyle = colors[j];
-    ctx.setLineDash(j === 0 ? [] : j === 1 ? [8, 4] : [2, 5]);
+  series.forEach(line => {
+    ctx.lineWidth = line.width;
+    ctx.strokeStyle = line.color;
+    ctx.setLineDash(line.dash);
     ctx.beginPath();
-    line.forEach((y, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](toX(wavelengths[i]), toY(y)));
+    line.values.forEach((y, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](toX(wavelengths[i]), toY(y)));
     ctx.stroke();
   });
   ctx.setLineDash([]);
-  const legend = 'Dark solid: query · Teal dashed: fitted ' + name + ' · Brown dotted: unadjusted reference at comparison resolution';
+  const legend = series.map(line => line.legend).join(' · ');
   if (output) return legend;
   byId('legend').textContent = legend;
   byId('legend').style.fontSize = fontSize('legend-size', 16, 36) + 'px';
@@ -608,7 +622,9 @@ async function downloadPlot(result, match, name, markers, cfNote) {
   const legendSize = fontSize('legend-size', 16, 36);
   const scale = 4;
   output.width = plot.width * scale;
-  output.height = (plot.height + (cfNote ? 4 : 3) * (legendSize + 6) + 20) * scale;
+  const lines = plotSeries(result, match, name).map(({color, label}) => [color, label]);
+  if (cfNote) lines.push(['#182736', cfNote]);
+  output.height = (plot.height + lines.length * (legendSize + 6) + 20) * scale;
   const ctx = output.getContext('2d');
   ctx.scale(scale, scale);
   ctx.fillStyle = 'white';
@@ -618,12 +634,6 @@ async function downloadPlot(result, match, name, markers, cfNote) {
   ctx.font = legendSize + 'px system-ui';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const lines = [
-    ['#182736', 'Query: ' + result.queryName],
-    ['#087e88', 'Fitted reference: ' + name],
-    ['#9a521a', 'Unadjusted reference at comparison resolution'],
-  ];
-  if (cfNote) lines.push(['#182736', cfNote]);
   lines.forEach(([color, label], index) => {
     ctx.fillStyle = color;
     ctx.fillText(label, 30, plot.height + 12 + index * (legendSize + 6), plot.width - 60);
