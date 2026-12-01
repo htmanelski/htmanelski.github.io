@@ -571,15 +571,14 @@ function sourceRecordUrl(record) {
   if (record.source === 'IRIS' && /^\d+$/.test(record.sampleId)) {
     return 'https://iris.uni-muenster.de/?id=' + encodeURIComponent(record.sampleId);
   }
-  if (record.source !== 'RELAB' || !/^[a-z0-9_-]+\.tab$/i.test(record.filename)) return null;
-  const folders = {
-    'Nicolet 740 FTIR with Spectra-Tech Bi-conical Diffuse Reflectance Accessory': 'ftir1',
-    'Thermo Nicolet Nexus 870 FTIR with Pike AutoDiff Diffuse Reflectance Accessory': 'ftir2',
-  };
-  const folder = Object.hasOwn(folders, record.instrument) ? folders[record.instrument] : null;
-  if (!folder) return null;
-  return 'https://pds-geosciences.wustl.edu/speclib/urn-nasa-pds-relab/data_reflectance/' +
-    folder + '/' + encodeURIComponent(record.filename.replace(/\.tab$/i, '.xml'));
+  if (record.source !== 'RELAB') return null;
+  const prefix = 'urn:nasa:pds:relab:data_reflectance:';
+  const fallback = /^[a-z0-9_-]+\.tab$/i.test(record.filename)
+    ? prefix + record.filename.slice(0, -4).toLowerCase()
+    : '';
+  const lid = record.productId || fallback;
+  if (!/^urn:nasa:pds:relab:data_reflectance:[a-z0-9_-]+$/i.test(lid)) return null;
+  return 'https://pds-speclib.rsl.wustl.edu/measurement.aspx?lid=' + lid;
 }
 
 function render(result, catalogue, matrix, query, skipped) {
