@@ -27,7 +27,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
 <main>
   <a href="/">Henry Manelski</a>
   <h1>IR Spectral Matcher</h1>
-  <p>Compare a reflectance spectrum with the <a href="https://www.uni-muenster.de/Planetology/en/ifp/ausstattung/iris_spectra_database.html">IRIS spectral library</a>. Your query stays in this browser.</p>
+  <p>Compare your reflectance spectrum with reference spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>. Your query stays in this browser.</p>
   <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
   <p id="library-status" role="status">Loading the IRIS library…</p>
   <form id="settings">
@@ -567,6 +567,21 @@ function drawPlot(result, match, name, markers) {
   canvas.setAttribute('aria-label', value('ylabel') + ' vs. ' + value('xlabel') + '. ' + legend);
 }
 
+function sourceRecordUrl(record) {
+  if (record.source === 'IRIS' && /^\d+$/.test(record.sampleId)) {
+    return 'https://iris.uni-muenster.de/?id=' + encodeURIComponent(record.sampleId);
+  }
+  if (record.source !== 'RELAB' || !/^[a-z0-9_-]+\.tab$/i.test(record.filename)) return null;
+  const folders = {
+    'Nicolet 740 FTIR with Spectra-Tech Bi-conical Diffuse Reflectance Accessory': 'ftir1',
+    'Thermo Nicolet Nexus 870 FTIR with Pike AutoDiff Diffuse Reflectance Accessory': 'ftir2',
+  };
+  const folder = Object.hasOwn(folders, record.instrument) ? folders[record.instrument] : null;
+  if (!folder) return null;
+  return 'https://pds-geosciences.wustl.edu/speclib/urn-nasa-pds-relab/data_reflectance/' +
+    folder + '/' + encodeURIComponent(record.filename.replace(/\.tab$/i, '.xml'));
+}
+
 function render(result, catalogue, matrix, query, skipped) {
   const ranking = byId('ranking');
   ranking.replaceChildren();
@@ -589,12 +604,25 @@ function render(result, catalogue, matrix, query, skipped) {
     const button = document.createElement('button');
     button.type = 'button';
     const grain = record.grain && !/unspecified/i.test(record.grain) ? record.grain + ' µm' : record.grain;
-    button.textContent = [record.name, record.source, grain, geometryLabel(record)].filter(Boolean).join(' · ');
+    button.textContent = 'Plot';
+    button.setAttribute('aria-label', 'Plot ' + record.name);
     button.addEventListener('click', () => {
       selected = match;
       refreshPlot();
     });
-    row.insertCell().append(button);
+    const reference = row.insertCell();
+    const url = sourceRecordUrl(record);
+    const name = document.createElement(url ? 'a' : 'span');
+    name.textContent = record.name;
+    if (url) {
+      name.href = url;
+      name.target = '_blank';
+      name.rel = 'noopener noreferrer';
+    }
+    const metadata = [record.source, grain, geometryLabel(record)].filter(Boolean).join(' · ');
+    reference.append(name);
+    if (metadata) reference.append(' · ' + metadata);
+    reference.append(' ', button);
     row.insertCell().textContent = match.score.toPrecision(4);
     cfCells.push(row.insertCell());
   }
