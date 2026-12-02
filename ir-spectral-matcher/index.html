@@ -27,40 +27,58 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
 <main>
   <a href="/">Henry Manelski</a>
   <h1>IR Spectral Matcher</h1>
-  <p>Compare your reflectance spectrum with reference spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>. Your query stays in this browser.</p>
+  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>. Your query stays in this browser.</p>
   <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
   <p id="library-status" role="status">Loading the IRIS library…</p>
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
-        <small>Original IRIS export or two-column text, CSV or TSV.</small></label>
+        <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
       <label>Reference library <select id="library-source">
         <option value="both" selected>IRIS + RELAB</option>
         <option value="iris">IRIS only</option>
         <option value="relab">RELAB only</option>
       </select></label>
-      <label>Optional reference files <input id="references" type="file" multiple>
-        <small>Select files to override the built-in library for your search.</small></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
       <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
+    </div>
+    <details>
+      <summary>Reference files and filters</summary>
+      <div class="grid">
+      <label>Optional reference files <input id="references" type="file" multiple>
+        <small>Select files to override the built-in library for your search.</small></label>
       <label>Viewing geometry <select id="geometry"><option value="all">Any geometry</option></select></label>
       <label>Grain size <select id="grain"><option value="all">Any grain size</option></select></label>
       <label>Wavelength sampling <select id="sampling">
         <option value="native">Standard comparison grid</option>
         <option value="mertis">Approximate MERTIS TIS · 78 channels, 7–14 µm</option>
       </select><small>The MERTIS option uses evenly spaced wavelengths for ranking and plotting. It does not apply measured instrument response functions.</small></label>
-    </div>
-    <details>
-      <summary>Plain two-column file settings</summary>
-      <p>For CSV, TSV or text files without an IRIS header, choose how to read the first column, scale the reflectance and interpret the instrument resolution. IRIS exports use their recorded axis and resolution when available, and their reflectance is read as a fraction.</p>
-      <div class="grid">
-      <label>Two-column files' horizontal units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
-      <label>Two-column files' reflectance <select id="scale"><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
-      <label>Two-column files' resolution (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
-        <small>Used when an input file has no recorded resolution. Change 4 cm⁻¹ if your measurement used a different resolution.</small></label>
       </div>
+    </details>
+    <details id="import-settings">
+      <summary>Advanced import settings</summary>
+      <p>Column, unit, and quantity overrides apply to the query and uploaded reference tables. Blank column fields use the file headers.</p>
+      <div class="grid">
+      <label>Table coordinate units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="nm">Wavelength (nm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
+      <label>Table quantity <select id="quantity"><option value="auto">Use header, otherwise reflectance</option><option value="reflectance">Reflectance</option><option value="emissivity">Emissivity</option></select></label>
+      <label>Table value scale <select id="scale"><option value="auto">Use header, otherwise fraction</option><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
+      <label>Coordinate column <input id="x-column" type="number" min="1" step="1" placeholder="Auto"></label>
+      <label>Value column <input id="y-column" type="number" min="1" step="1" placeholder="Auto"></label>
+      <label>Resolution for files without metadata (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
+        <small>Enter the instrument resolution, which can differ from sample spacing.</small></label>
+      <label class="check"><input id="emissivity-proxy" type="checkbox"> Use 1 − emissivity as a reflectance proxy</label>
+      <small>Use the proxy for exploratory comparisons. Viewing geometry and scattering differences can affect the match. Upload emissivity references for direct emissivity matching.</small>
+      </div>
+    </details>
+    <details>
+      <summary>Lab and mission exports</summary>
+      <ul>
+        <li>Lab FTIR, RELAB, ECOSTRESS and TES tables: use a coordinate and reflectance or emissivity column. In Bruker OPUS, export the spectrum as ASCII or uncompressed JCAMP-DX.</li>
+        <li>MERTIS FITS and PDS mission products such as OTES: extract one calibrated spectrum using the product’s spectral axis, then export columns such as <code>wavenumber_cm-1,emissivity</code>. Use the instrument resolution and select an interval the spectrum covers.</li>
+        <li>Diviner’s Christiansen-feature channels need a comparison using the measured filter bandpasses.</li>
+      </ul>
     </details>
     <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
     <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
@@ -82,12 +100,12 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
         <label>CF search start (µm) <input id="cf-min" type="number" min="2" max="20" step="any" value="7"></label>
         <label>CF search end (µm) <input id="cf-max" type="number" min="2" max="20" step="any" value="10.5"></label>
       </div>
-      <small>CF candidates are interior reflectance minima before fitting or MERTIS resampling. Change the search window if it includes another absorption feature.</small>
+      <small>CF candidates are interior reflectance minima or emissivity maxima before fitting or MERTIS resampling. Change the search window if it includes another absorption feature.</small>
       <div class="actions"><button id="save-plot" type="button">Download PNG · 400 dpi</button></div>
       <p id="download-status" role="status" hidden></p>
     </details>
     <p id="cf-note" hidden></p>
-    <canvas id="plot" width="960" height="400" aria-label="Reflectance versus wavelength for the query and selected match"></canvas>
+    <canvas id="plot" width="960" height="400" aria-label="Spectrum versus wavelength for the query and selected match"></canvas>
     <p id="legend"></p>
     <table><thead><tr><th scope="col">Reference</th><th scope="col" id="score">Score</th><th scope="col" id="cf-heading" hidden>CF candidate (µm)</th></tr></thead><tbody id="ranking"></tbody></table>
   </section>
@@ -112,49 +130,197 @@ export const METHOD_NAMES                       = {absolute:'Absolute RMSE',shap
 export const EMPTY_FILTERS         = {search:'',grain:'all',instrument:'all',setup:'all',incidence:'all',emergence:'all',phase:'all',material:'all'};
 export const DEFAULT_SETTINGS          = {method:'shape',min:7,max:14,excludeRanges:'',resolution:8,queryResolution:4,top:10,distinct:true,excludeExact:true,excludeSample:false,filters:EMPTY_FILTERS};
 
-export function parseSpectrum(text       ,name       ,axis                                 ='auto',scale                     ='fraction')          {
-  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/);
-  const marker=lines.findIndex(l=>/Measurement data/i.test(l));
-  const iris=marker>=0;
-  const rows           =[];const notes         =[];
-  const headers         =[];
-  let start=iris?marker+2:0;
-  if(iris && !/wavenumber.*wavelength.*reflectance/i.test(lines[marker+1]||'')) throw new Error('This IRIS table does not contain wavenumber, wavelength and reflectance columns.');
-  for(let i=start;i<lines.length;i++){
-    const line=lines[i].trim();if(!line || /^[#%!]/.test(line)) {headers.push(line);continue;}
-    const cells=line.split(/[\s,;]+/).map(s=>s.replace(/^"|"$/g,''));
-    const row=cells.map(Number);
-    if(!Number.isFinite(row[0])){
-      if(rows.length && /^(nan|inf|[-+]?infinity)/i.test(line))throw new Error(`Invalid coordinate on line ${i+1}.`);
-      if(rows.length) throw new Error(`Unexpected text on line ${i+1}; remove footnotes below the data.`);
-      headers.push(line);continue;
+const numericToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
+const readNumber = value => numericToken.test(value) ? Number(value.replace(/[dD]/, 'e')) : NaN;
+
+function coordinateUnit(header) {
+  const units = header.toLowerCase().replace(/_/g, ' ').replace(/μ/g, 'µ').replace(/−/g, '-');
+  if (/wavenumber|cm\s*(?:\^?\s*-\s*1|⁻¹)|1\s*\/\s*cm/.test(units)) return 'wavenumber';
+  if (/\bnm\b|nanomet/.test(units)) return 'nm';
+  if (/wavelength|micron|micromet|µm|\bum\b/.test(units)) return 'wavelength';
+  return undefined;
+}
+
+function quantityLabel(header) {
+  if (/emissivity|emittance/i.test(header)) return 'emissivity';
+  if (/reflectance|reflection/i.test(header)) return 'reflectance';
+  return undefined;
+}
+
+function measuredQuantity(header) {
+  if (/radiance|brightness.?temperature|absorbance|transmittance|%transmission|optical density/i.test(header)) {
+    throw new Error('Select a reflectance or emissivity column. Convert radiance or brightness temperature to emissivity outside the matcher.');
+  }
+  return quantityLabel(header);
+}
+
+function parseJcamp(lines) {
+  const meta = new Map();
+  let block = '';
+  const rows = [];
+  for (const raw of lines) {
+    const line = raw.split('$$')[0].trim();
+    if (!line) continue;
+    const field = line.match(/^##\s*([^=]+)=(.*)$/);
+    if (field) {
+      const key = field[1].toUpperCase().replace(/\s/g, '');
+      const contents = field[2].trim();
+      block = '';
+      if (['XYDATA', 'XYPOINTS', 'PEAKTABLE'].includes(key)) {
+        if (rows.length) throw new Error('Export a single spectrum from the JCAMP-DX file.');
+        if (key === 'XYDATA' && !/^\(X\+\+\(Y\.\.Y\)\)$/i.test(contents.replace(/\s/g, ''))) {
+          throw new Error('Export JCAMP-DX as plain X,Y pairs or evenly spaced X++(Y..Y).');
+        }
+        block = key;
+      }
+      meta.set(key, contents);
+      continue;
     }
-    const expected=iris?3:2;
-    if(row.length!==expected || row.some(v=>!Number.isFinite(v)))throw new Error(`Line ${i+1}: expected ${expected} numeric columns. For CSV, use decimal points.`);
-    if(row[0]<=0)throw new Error(`Line ${i+1}: spectral coordinates must be positive.`);
-    if(iris && Math.abs(10000/row[0]-row[1])>Math.max(1e-4,row[1]*1e-4))throw new Error(`Line ${i+1}: the IRIS wavelength and wavenumber columns disagree. Please verify the source file.`);
-    rows.push(row);
+    if (!block) continue;
+    const values = line.split(/[\s,;]+/).map(readNumber);
+    if (values.length < 2 || values.some(v => !Number.isFinite(v))) {
+      throw new Error('This JCAMP-DX encoding requires export to explicit XY pairs or uncompressed, delimited ASCII (AFFN).');
+    }
+    if (block === 'XYDATA') {
+      const delta = Number(meta.get('DELTAX') ??
+        ((Number(meta.get('LASTX')) - Number(meta.get('FIRSTX'))) / (Number(meta.get('NPOINTS')) - 1)));
+      const xFactor = Number(meta.get('XFACTOR') ?? 1);
+      if (!Number.isFinite(delta) || !delta || !Number.isFinite(xFactor) || !xFactor) {
+        throw new Error('JCAMP-DX XYDATA needs a valid horizontal increment.');
+      }
+      for (let i = 1; i < values.length; i++) rows.push([values[0] + (i - 1) * delta / xFactor, values[i]]);
+    } else {
+      if (values.length % 2) throw new Error('JCAMP-DX XY pairs are incomplete.');
+      for (let i = 0; i < values.length; i += 2) rows.push([values[i], values[i + 1]]);
+    }
   }
-  if(rows.length<20)throw new Error('At least 20 numeric spectral points are needed. Use two columns, or an original three-column IRIS file.');
-  if(rows.length>200000)throw new Error('This prototype accepts up to 200,000 spectral points.');
-  let useWave=axis==='wavelength';
-  if(!iris && axis==='auto'){
-    const header=headers.join(' ').toLowerCase();
-    if(/wavenumber|cm\s*[-^−]?\s*1/.test(header))useWave=false;
-    else if(/wavelength|micron|µm|μm|\bum\b/.test(header))useWave=true;
-    else {useWave=rows[Math.floor(rows.length/2)][0]<100;notes.push(`Horizontal units inferred as ${useWave?'µm':'cm⁻¹'}; verify the axis setting.`);}
+  const xFactor = Number(meta.get('XFACTOR') ?? 1), yFactor = Number(meta.get('YFACTOR') ?? 1);
+  if (!Number.isFinite(xFactor) || !xFactor || !Number.isFinite(yFactor) || !yFactor ||
+      (meta.has('NPOINTS') && Number(meta.get('NPOINTS')) !== rows.length)) {
+    throw new Error('JCAMP-DX factors or point count disagree with the data.');
   }
-  if(!iris && /radiance|emissivity|absorbance|transmittance/i.test(headers.join(' ')))throw new Error('This file appears to contain radiance, emissivity, absorbance or transmittance. The current library supports reflectance comparisons only.');
-  const divisor=scale==='percent'?100:1;
-  const pairs=rows.map(r=>[iris?r[0]:useWave?10000/r[0]:r[0],r[iris?2:1]/divisor]).sort((a,b)=>a[0]-b[0]);
-  const x         =[], y         =[];let duplicates=0;
-  for(let i=0;i<pairs.length;){let j=i+1,sum=pairs[i][1];while(j<pairs.length && pairs[j][0]===pairs[i][0]){sum+=pairs[j][1];j++;duplicates++;}x.push(pairs[i][0]);y.push(sum/(j-i));i=j;}
-  if(x.length<20)throw new Error('At least 20 distinct coordinates are needed.');
-  if(duplicates)notes.push(`${duplicates} duplicate coordinates were averaged.`);
-  if(y.some(v=>v<0 || v>1))notes.push('Some values are outside 0–1. They are preserved; verify fraction vs percent and the measurement convention.');
-  const resLine=iris?lines.slice(0,marker).find(l=>/^Resolution\s/.test(l)):undefined;
-  const resolution=resLine?Number(resLine.trim().split(/\s+/)[1]):undefined;
-  return {name,x,y,notes,resolution:Number.isFinite(resolution)?resolution:undefined,sampleId:iris?lines[1].trim():undefined,axisLabel:iris?'IRIS wavenumber column':useWave?'Wavelength (µm)':'Wavenumber (cm⁻¹)',transformKey:`${axis}/${scale}`};
+  const axis = coordinateUnit(meta.get('XUNITS') ?? '');
+  const units = meta.get('YUNITS') ?? '';
+  const quantity = measuredQuantity(units);
+  if (!axis || !quantity) throw new Error('JCAMP-DX requires explicit spectral XUNITS and reflectance or emissivity YUNITS.');
+  return {rows: rows.map(([x, y]) => [x * xFactor, y * yFactor]), axis, quantity, units};
+}
+
+export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options = {}) {
+  if (/\.(fits?|fts|qub|cub|img|bsp|spc|xml|lbl|opus|\d+)(?:\.gz)?$/i.test(name) ||
+      text.includes('\0') || /^SIMPLE {2}=/.test(text)) {
+    throw new Error('Extract one spectrum with its spectral axis and export it as a text table. For PDS products, use the data and its label together during extraction.');
+  }
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
+  const marker = lines.findIndex(line => /Measurement data/i.test(line));
+  const iris = marker >= 0;
+  const jcamp = lines.some(line => /^\s*##\s*JCAMP[- ]DX\s*=/i.test(line));
+  const notes = [];
+  let rows = [], quantity, header = '';
+  if (jcamp) {
+    const parsed = parseJcamp(lines);
+    ({rows, axis, quantity, units: header} = parsed);
+    scale = 'auto';
+  } else {
+    let xColumn = options.xColumn, yColumn = options.yColumn;
+    if (!iris && ([xColumn, yColumn].some(column => column != null &&
+        (!Number.isInteger(column) || column < 1)) || (xColumn != null && xColumn === yColumn))) {
+      throw new Error('Choose two distinct, positive table column numbers.');
+    }
+    if (iris && !/wavenumber.*wavelength.*reflectance/i.test(lines[marker + 1] ?? '')) {
+      throw new Error('This IRIS table is missing its original column headers.');
+    }
+    let tableHeader = [];
+    const metadata = [];
+    for (let i = iris ? marker + 2 : 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || (rows.length && /^[#%!]/.test(line))) continue;
+      const clean = line.replace(/^\s*[#!%]+\s*/, '');
+      const cells = (clean.includes('\t') ? clean.split('\t') :
+        clean.includes(';') ? clean.split(';') : clean.includes(',') ? clean.split(',') : clean.split(/\s+/))
+        .map(cell => cell.trim().replace(/^"|"$/g, ''));
+      if (/^[#%!]/.test(line) || (!rows.length && !cells.some(cell => Number.isFinite(readNumber(cell))))) {
+        metadata.push(clean);
+        if (!/^[^,;\t]+:\s/.test(clean) &&
+            cells.some(cell => coordinateUnit(cell) || /^(x|lambda)$/i.test(cell))) {
+          tableHeader = cells;
+        }
+        continue;
+      }
+      if (!iris && !rows.length) {
+        if (tableHeader.length !== cells.length) tableHeader = [];
+        const detectedAxis = tableHeader.findIndex(cell => coordinateUnit(cell));
+        const values = tableHeader.flatMap((cell, index) => quantityLabel(cell) ? [index + 1] : []);
+        const requestedQuantity = options.quantity === 'auto' ? undefined : options.quantity;
+        const matchingValues = requestedQuantity
+          ? values.filter(column => quantityLabel(tableHeader[column - 1]) === requestedQuantity) : values;
+        if (yColumn == null && matchingValues.length > 1) {
+          throw new Error('More than one spectral value column was found. Choose a value column in Advanced import settings.');
+        }
+        if (xColumn == null && detectedAxis < 0 && cells.length > 2) {
+          throw new Error('The spectral coordinate column could not be identified. Choose it in Advanced import settings.');
+        }
+        xColumn ??= detectedAxis >= 0 ? detectedAxis + 1 : 1;
+        if (yColumn == null && !matchingValues.length && cells.length > 2) {
+          throw new Error('The spectral value column could not be identified. Choose it in Advanced import settings.');
+        }
+        yColumn ??= matchingValues[0] ?? (xColumn === 1 ? 2 : 1);
+        if (xColumn === yColumn) throw new Error('Choose distinct coordinate and value columns in Advanced import settings.');
+      }
+      const x = readNumber(cells[iris ? 0 : xColumn - 1]);
+      const y = readNumber(cells[iris ? 2 : yColumn - 1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new Error(`Line ${i + 1} has a missing or invalid spectral value. Check the columns and use decimal points.`);
+      }
+      if (iris && Math.abs(10000 / x - readNumber(cells[1])) > Math.max(1e-4, readNumber(cells[1]) * 1e-4)) {
+        throw new Error(`Line ${i + 1}: the IRIS wavelength and wavenumber columns disagree.`);
+      }
+      rows.push([x, y]);
+    }
+    const axisHeader = tableHeader[xColumn - 1] ?? metadata.join(' ');
+    header = tableHeader[yColumn - 1] ?? metadata.join(' ');
+    if (iris) {
+      axis = 'wavenumber';
+      quantity = 'reflectance';
+      scale = 'fraction';
+    } else {
+      const declared = measuredQuantity(header);
+      quantity = options.quantity && options.quantity !== 'auto' ? options.quantity : declared ?? 'reflectance';
+      if (!declared && (!options.quantity || options.quantity === 'auto')) notes.push('No quantity label found. Read as reflectance.');
+      if (declared && quantity !== declared) throw new Error('The selected quantity disagrees with the table header.');
+      if (axis === 'auto' && rows.length) {
+        axis = coordinateUnit(axisHeader);
+        if (!axis) {
+          axis = rows[Math.floor(rows.length / 2)][0] < 100 ? 'wavelength' : 'wavenumber';
+          notes.push(`Horizontal units inferred as ${axis === 'wavelength' ? 'µm' : 'cm⁻¹'}; verify the import setting.`);
+        }
+      }
+    }
+  }
+  if (rows.length < 20) throw new Error('At least 20 spectral samples are required. Discrete filter bands such as Diviner channels need a bandpass comparison.');
+  if (rows.length > 200000) throw new Error('Export a spectrum with at most 200,000 points.');
+  if (rows.some(([x, y]) => !Number.isFinite(x) || x <= 0 || !Number.isFinite(y))) {
+    throw new Error('Spectral coordinates must be finite and positive, and spectral values must be finite.');
+  }
+  const divisor = scale === 'percent' || (scale === 'auto' && /%|percent/i.test(header)) ? 100 : 1;
+  const pairs = rows.map(([x, y]) => [
+    axis === 'nm' ? 1e7 / x : axis === 'wavelength' ? 1e4 / x : x, y / divisor,
+  ]).sort((a, b) => a[0] - b[0]);
+  const x = [], y = [];
+  for (let i = 0; i < pairs.length;) {
+    let end = i + 1, sum = pairs[i][1];
+    while (end < pairs.length && pairs[end][0] === pairs[i][0]) sum += pairs[end++][1];
+    x.push(pairs[i][0]);
+    y.push(sum / (end - i));
+    i = end;
+  }
+  if (x.length < 20) throw new Error('At least 20 distinct spectral coordinates are required.');
+  if (x.length < pairs.length) notes.push(`${pairs.length - x.length} duplicate coordinates were averaged.`);
+  if (y.some(v => v < 0 || v > 1)) notes.push('Some values are outside 0–1. Verify value scale and measurement convention.');
+  const resolutionLine = iris ? lines.slice(0, marker).find(line => /^Resolution\s/.test(line)) : undefined;
+  const resolution = resolutionLine ? Number(resolutionLine.trim().split(/\s+/)[1]) : NaN;
+  return {name, x, y, notes, quantity, resolution: resolution > 0 ? resolution : undefined,
+    sampleId: iris ? lines[1]?.trim() : undefined};
 }
 
 export function median(values         ){const s=[...values].sort((a,b)=>a-b);return s.length%2?s[s.length>>1]:(s[s.length/2-1]+s[s.length/2])/2;}
@@ -269,8 +435,9 @@ export function searchLibrary(catalogue          ,matrix             ,query     
   const matches        =[];let eligible=0,compared=0,excludedCoverage=0,excludedResolution=0,excludedIdentity=0;
   const kernels=new Map                 ();
   for(const r of records){
-    if(!matchesFilters(r,settings.filters))continue;eligible++;
-    if((settings.excludeExact && (r.index===query.libraryIndex || r.sha256===query.sha256)) || (settings.excludeSample && query.sampleId && r.sampleId===query.sampleId)){excludedIdentity++;continue;}
+    if ((r.quantity ?? 'reflectance') !== (query.quantity ?? 'reflectance') || !matchesFilters(r,settings.filters)) continue;
+    eligible++;
+    if((settings.excludeExact && (r.index===query.libraryIndex || (query.sha256 && r.sha256===query.sha256))) || (settings.excludeSample && query.sampleId && r.sampleId===query.sampleId)){excludedIdentity++;continue;}
     if(!r.resolution || r.resolution>settings.resolution || r.spacing>settings.resolution/2){excludedResolution++;continue;}
     if(!kernels.has(r.resolution))kernels.set(r.resolution,gaussianKernel(r.resolution,settings.resolution,grid.step));
     const row=matrix.subarray(r.index*grid.count,(r.index+1)*grid.count);
@@ -330,7 +497,7 @@ function libraryFromSpectra(spectra, nativeResolution) {
     return {
       index, name: spectrum.name, sampleId: spectrum.sampleId || spectrum.name,
       ...referenceMetadata(spectrum.name),
-      sha256: null,
+      sha256: null, quantity: spectrum.quantity, proxy: spectrum.proxy,
       resolution: spectrum.resolution ?? nativeResolution,
       spacing: median(spectrum.x.slice(1).map((x, i) => x - spectrum.x[i])),
     };
@@ -363,8 +530,18 @@ async function loadLibrary(files, nativeResolution) {
 }
 
 function parseInput(text, name) {
-  const scale = /Measurement data/i.test(text) ? 'fraction' : value('scale');
-  return parseSpectrum(text, name, value('axis'), scale);
+  const spectrum = parseSpectrum(text, name, value('axis'), value('scale'), {
+    xColumn: byId('x-column').valueAsNumber || undefined,
+    yColumn: byId('y-column').valueAsNumber || undefined,
+    quantity: value('quantity'),
+  });
+  if (spectrum.quantity === 'emissivity' && byId('emissivity-proxy').checked) {
+    spectrum.y = spectrum.y.map(y => 1 - y);
+    spectrum.quantity = 'reflectance';
+    spectrum.notes.push('Converted emissivity to a reflectance proxy using 1 − ε.');
+    spectrum.proxy = true;
+  }
+  return spectrum;
 }
 
 function preparedLibrary(catalogue, buffer) {
@@ -474,7 +651,8 @@ function quartzExample([catalogue, matrix]) {
   };
 }
 
-function cfCandidate(wavenumbers, reflectance, min, max) {
+function cfCandidate(wavenumbers, values, min, max, quantity) {
+  const reflectance = quantity === 'emissivity' ? Array.from(values, y => -y) : values;
   let best = -1;
   let count = 0;
   let first = -1;
@@ -673,7 +851,7 @@ function render(result, catalogue, matrix, query, skipped) {
   byId('plot').hidden = byId('legend').hidden = byId('plot-options').hidden = !hasMatches;
   byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
   byId('summary').textContent = [
-    result.queryName + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
+    result.queryName + ' · ' + (query.proxy ? 'Reflectance proxy' : query.quantity === 'emissivity' ? 'Emissivity' : 'Reflectance') + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
     result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS channels compared.' : '',
     ...result.warnings,
     ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
@@ -720,15 +898,15 @@ function render(result, catalogue, matrix, query, skipped) {
       cell.hidden = !showCF;
       if (!showCF) return;
       const start = result.matches[i].index * sourceGrid.count;
-      const position = validWindow ? cfCandidate(sourceX, matrix.subarray(start, start + sourceGrid.count), min, max) : null;
+      const position = validWindow ? cfCandidate(sourceX, matrix.subarray(start, start + sourceGrid.count), min, max, query.quantity) : null;
       positions.push(position);
       cell.textContent = position === null ? '—' : position.toFixed(3);
     });
     if (!selected) return;
-    const queryCF = showCF && validWindow ? cfCandidate(query.x, query.y, min, max) : null;
+    const queryCF = showCF && validWindow ? cfCandidate(query.x, query.y, min, max, query.quantity) : null;
     const referenceCF = positions[result.matches.indexOf(selected)] ?? null;
     if (showCF) {
-      const format = candidate => candidate === null ? 'no interior minimum found' : candidate.toFixed(3) + ' µm';
+      const format = candidate => candidate === null ? 'no interior extremum found' : candidate.toFixed(3) + ' µm';
       byId('cf-note').textContent = validWindow
         ? 'Query CF (dark): ' + format(queryCF) + ' · Selected reference CF (brown): ' + format(referenceCF)
         : 'Enter an increasing CF search interval within 2–20 µm.';
@@ -771,16 +949,23 @@ async function run(demo) {
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
     const files = Array.from(byId('references').files);
     const source = value('library-source');
+    const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
+    if (query.quantity === 'emissivity' && !files.length) {
+      byId('import-settings').open = true;
+      throw new Error('Upload emissivity references or enable the 1 − emissivity proxy under Advanced import settings.');
+    }
     const {library, skipped} = files.length
       ? await loadLibrary(files, genericResolution)
       : {library: await loadBuiltIn(source), skipped: []};
     setFilterOptions(library[0].records);
     if (!files.length) byId('library-status').textContent =
       library[0].records.length.toLocaleString() + ' ' + sourceNames[source] + ' reflectance measurements ready to search.';
-    const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
     // The quartz example index is an identity only if the search includes the original IRIS rows.
     if (demo && (files.length || source === 'relab')) delete query.libraryIndex;
     const [catalogue, matrix] = library;
+    if (!catalogue.records.some(record => (record.quantity ?? 'reflectance') === (query.quantity ?? 'reflectance'))) {
+      throw new Error('No reference files have the same spectral quantity as the query.');
+    }
     const settings = {
       ...DEFAULT_SETTINGS,
       min: Number(value('min')), max: Number(value('max')), method: value('method'),
@@ -788,7 +973,13 @@ async function run(demo) {
       sampling: value('sampling'),
       filters: {...EMPTY_FILTERS, geometry: value('geometry'), grain: value('grain')},
     };
-    render(searchLibrary(catalogue, matrix, query, settings), catalogue, matrix, query, skipped);
+    const result = searchLibrary(catalogue, matrix, query, settings);
+    const yLabel = byId('ylabel');
+    if (['Reflectance', 'Emissivity', 'Reflectance / proxy'].includes(yLabel.value)) {
+      yLabel.value = query.quantity === 'emissivity' ? 'Emissivity' :
+        (query.proxy || catalogue.records.some(record => record.proxy)) ? 'Reflectance / proxy' : 'Reflectance';
+    }
+    render(result, catalogue, matrix, query, skipped);
   } catch (error) {
     byId('error').textContent = error.message;
     byId('error').hidden = false;
@@ -806,6 +997,37 @@ byId('settings').addEventListener('submit', event => {
 });
 byId('demo').addEventListener('click', () => run(true));
 
+let inspection = 0;
+async function describeQuery() {
+  const request = ++inspection;
+  const file = byId('query').files[0];
+  const info = byId('query-info');
+  if (!file) {
+    info.textContent = 'IRIS, text tables, or uncompressed JCAMP-DX.';
+    return;
+  }
+  info.textContent = 'Reading spectrum…';
+  let description;
+  try {
+    const spectrum = parseInput(await file.text(), file.name);
+    const quantity = spectrum.proxy ? 'Emissivity → reflectance proxy' :
+      spectrum.quantity === 'emissivity' ? 'Emissivity' :
+      spectrum.notes.some(note => note.startsWith('No quantity label')) ? 'Assumed reflectance' : 'Reflectance';
+    const min = (1e4 / spectrum.x.at(-1)).toFixed(2);
+    const max = (1e4 / spectrum.x[0]).toFixed(2);
+    description = `${quantity} · ${min}–${max} µm`;
+    if (spectrum.quantity === 'emissivity' && !byId('references').files.length) {
+      description += ' · Upload emissivity references for a direct match.';
+    }
+  } catch (error) {
+    description = error.message;
+  }
+  if (request === inspection) info.textContent = description;
+}
+
+byId('query').addEventListener('change', describeQuery);
+byId('references').addEventListener('change', describeQuery);
+byId('import-settings').addEventListener('change', describeQuery);
 byId('references').addEventListener('change', refreshLibrarySelection);
 byId('library-source').addEventListener('change', refreshLibrarySelection);
 
