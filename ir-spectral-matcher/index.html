@@ -218,13 +218,36 @@ function parseJcamp(lines) {
   return {rows: rows.map(([x, y]) => [x * xFactor, y * yFactor]), axis, quantity, units};
 }
 
+function tableCells(line) {
+  const clean = line.trim().replace(/^[#!%]+\s*/, '');
+  const delimiter = clean.includes('\t') ? '\t' : clean.includes(';') ? ';' : clean.includes(',') ? ',' : null;
+  if (!delimiter) return clean.split(/\s+/);
+  const fields = [];
+  let field = '', quoted = false;
+  for (let i = 0; i < clean.length; i++) {
+    const char = clean[i];
+    if (char === '"') {
+      if (quoted && clean[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (char === delimiter && !quoted) {
+      fields.push(field.trim());
+      field = '';
+    } else field += char;
+  }
+  fields.push(field.trim());
+  while (fields.length && fields.at(-1) === '') fields.pop();
+  return fields;
+}
+
 export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options = {}) {
   if (/\.(fits?|fts|qub|cub|img|bsp|spc|xml|lbl|opus|\d+)(?:\.gz)?$/i.test(name) ||
       text.includes('\0') || /^SIMPLE {2}=/.test(text)) {
     throw new Error('Extract one spectrum with its spectral axis and export it as a text table. For PDS products, use the data and its label together during extraction.');
   }
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
-  const marker = lines.findIndex(line => /Measurement data/i.test(line));
+  const marker = lines.findIndex(line => /^\s*[#%!]*\s*Measurement data\s*[#%!]*\s*$/i.test(line));
   const iris = marker >= 0;
   const jcamp = lines.some(line => /^\s*##\s*JCAMP[- ]DX\s*=/i.test(line));
   const notes = [];
@@ -248,12 +271,14 @@ export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options
       const line = lines[i].trim();
       if (!line || (rows.length && /^[#%!]/.test(line))) continue;
       const clean = line.replace(/^\s*[#!%]+\s*/, '');
-      const cells = (clean.includes('\t') ? clean.split('\t') :
-        clean.includes(';') ? clean.split(';') : clean.includes(',') ? clean.split(',') : clean.split(/\s+/))
-        .map(cell => cell.trim().replace(/^"|"$/g, ''));
-      if (/^[#%!]/.test(line) || (!rows.length && !cells.some(cell => Number.isFinite(readNumber(cell))))) {
+      const cells = tableCells(line);
+      const numericPair = row => row.filter(cell => Number.isFinite(readNumber(cell))).length >= 2;
+      if (/^[#%!]/.test(line) || (!iris && !rows.length &&
+          (!numericPair(cells) || (!tableHeader.length && !lines.slice(i + 1, i + 3).every(next =>
+            numericPair(tableCells(next))))))) {
         metadata.push(clean);
         if (!/^[^,;\t]+:\s/.test(clean) &&
+            cells.length >= 2 && !cells.some(cell => Number.isFinite(readNumber(cell))) &&
             cells.some(cell => coordinateUnit(cell) || /^(x|lambda)$/i.test(cell))) {
           tableHeader = cells;
         }
@@ -296,12 +321,19 @@ export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options
       quantity = 'reflectance';
       scale = 'fraction';
     } else {
-      const declared = measuredQuantity(header);
+      const declared = measuredQuantity(header) ??
+        (/^response$/i.test(header) && metadata.some(line => /(?:^|[^\w])I\s*\/\s*F(?:$|[^\w])/i.test(line))
+          ? 'reflectance' : undefined);
       quantity = options.quantity && options.quantity !== 'auto' ? options.quantity : declared ?? 'reflectance';
       if (!declared && (!options.quantity || options.quantity === 'auto')) notes.push('No quantity label found. Read as reflectance.');
       if (declared && quantity !== declared) throw new Error('The selected quantity disagrees with the table header.');
       if (axis === 'auto' && rows.length) {
         axis = coordinateUnit(axisHeader);
+        if (axis === 'wavelength' && rows.every(([x]) => x >= 100) &&
+            !/micron|micromet|µm|μm|\bum\b/i.test(axisHeader.replace(/_/g, ' '))) {
+          axis = 'nm';
+          notes.push('Wavelength column has no units. Interpreted as nm from its values.');
+        }
         if (!axis) {
           axis = rows[Math.floor(rows.length / 2)][0] < 100 ? 'wavelength' : 'wavenumber';
           notes.push(`Horizontal units inferred as ${axis === 'wavelength' ? 'µm' : 'cm⁻¹'}; verify the import setting.`);
