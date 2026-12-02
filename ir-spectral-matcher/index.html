@@ -50,7 +50,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       <label>Start wavelength (µm) <input id="min" type="number" min="0.35" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="0.35" max="20" step="any" value="14" required></label>
       <label id="resolution-control">Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
-      <label>Matching method <select id="method"></select></label>
+      <label>Matching method <select id="method"></select><small id="band-help" hidden>Weights dips more heavily than flat regions. Choose an interval that includes both shoulders of the bands you want to compare.</small></label>
     </div>
     <div id="query-range" hidden>
       <p><small id="query-suggestion"></small> <button type="button" id="use-query-range">Use suggested range</button></p>
@@ -141,7 +141,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
                                                                                                                                  
                                                                                                                                                                                                                                                        
 
-export const METHOD_NAMES                       = {absolute:'Absolute RMSE',shape:'Shape · scale + offset',slope:'Shape · scale + offset + slope',sam:'Spectral angle (SAM)',correlation:'Correlation distance'};
+export const METHOD_NAMES                       = {absolute:'Absolute RMSE',shape:'Shape · scale + offset',slope:'Shape · scale + offset + slope',sam:'Spectral angle (SAM)',correlation:'Correlation distance', bands:'Band shape · continuum removed'};
 export const EMPTY_FILTERS         = {search:'',grain:'all',instrument:'all',setup:'all',incidence:'all',emergence:'all',phase:'all',material:'all'};
 export const DEFAULT_SETTINGS          = {method:'shape',min:7,max:14,excludeRanges:'',resolution:8,queryResolution:4,top:10,distinct:true,excludeExact:true,excludeSample:false,filters:EMPTY_FILTERS};
 
@@ -422,8 +422,52 @@ export function matchesFilters(r           ,f        ){
   return true;
 }
 
+const BAND_SCORE_NOTE = 'Band shape scores compare continuum-removed dips. The plot shows spectra at comparison sampling before continuum removal.';
+
+function continuumDepths(values, wavelengths) {
+  const hull = [];
+  for (let i = 0; i < values.length; i++) {
+    while (hull.length >= 2) {
+      const a = hull.at(-2), b = hull.at(-1);
+      const left = (values[b] - values[a]) / (wavelengths[b] - wavelengths[a]);
+      const right = (values[i] - values[b]) / (wavelengths[i] - wavelengths[b]);
+      if (left > right) break;
+      hull.pop();
+    }
+    hull.push(i);
+  }
+  const depths = new Float64Array(values.length);
+  for (let h = 1; h < hull.length; h++) {
+    const a = hull[h - 1], b = hull[h];
+    if (values[a] <= 0 || values[b] <= 0) return null;
+    const slope = (values[b] - values[a]) / (wavelengths[b] - wavelengths[a]);
+    for (let i = a + 1; i < b; i++) {
+      const continuum = values[a] + slope * (wavelengths[i] - wavelengths[a]);
+      depths[i] = Math.max(0, 1 - values[i] / continuum);
+    }
+  }
+  return depths;
+}
+
+function compareBands(query, reference, wavenumbers) {
+  // Reverse the sign to keep wavelength coordinates increasing with the input grid.
+  const wavelengths = wavenumbers.map(x => -10000 / x);
+  const q = continuumDepths(query, wavelengths), s = continuumDepths(reference, wavelengths);
+  if (!q || !s || !q.some(depth => depth > 1e-6)) return null;
+  let error = 0, totalWeight = 0;
+  for (let i = 0; i < q.length; i++) {
+    const width = (wavelengths[Math.min(i + 1, q.length - 1)] - wavelengths[Math.max(i - 1, 0)]) / 2;
+    const weight = width * Math.max(q[i], s[i]);
+    error += weight * (q[i] - s[i]) ** 2;
+    totalWeight += weight;
+  }
+  const score = Math.sqrt(error / totalWeight);
+  return {score, rmse: score};
+}
+
 export function fitSpectrum(q         ,s         ,x         ,method       ){
   const n=q.length;if(n!==s.length || n!==x.length || n<3)throw new Error('Matching arrays must have equal lengths.');
+  if (method === 'bands') return compareBands(q, s, x);
   const mean=(v         )=>v.reduce((a,b)=>a+b,0)/n;
   const qm=mean(q),sm=mean(s),xm=mean(x);
   const z=x.map(v=>v-xm);const zz=z.reduce((a,v)=>a+v*v,0);
@@ -452,6 +496,7 @@ export function searchLibrary(catalogue          ,matrix             ,query     
   if(!(settings.top>=1 && settings.top<=50))throw new Error('Choose between 1 and 50 matches.');
   if(matrix.length!==records.length*grid.count)throw new Error('The library data and catalogue do not agree. Reload the library.');
   const warnings=[...query.notes];
+  if (settings.method === 'bands') warnings.push(BAND_SCORE_NOTE);
   const excludes=parseExclusions(settings.excludeRanges);
   const stride=Math.max(1,Math.round(settings.resolution/(2*grid.step)));
   const included = (wave        ) => wave >= settings.min && wave <= settings.max &&
@@ -500,6 +545,7 @@ export function searchLibrary(catalogue          ,matrix             ,query     
   matches.sort((a,b)=>a.score-b.score || a.index-b.index);
   const seen=new Set        ();const selected        =[];
   for(const match of matches){const id=records[match.index].sampleId;if(settings.distinct && seen.has(id))continue;selected.push(match);seen.add(id);if(selected.length>=settings.top)break;}
+  if (!selected.length && settings.method === 'bands') warnings.push('Band shape needs measurable dips in the query and a positive continuum.');
   if(!selected.length)warnings.push('No eligible matches. Relax filters or choose an interval covered by more spectra.');
   if(selected[0] && ['shape','slope','absolute'].includes(settings.method) && selected[0].rmse>=qStd)warnings.push('Even the closest match leaves an error at least as large as the input’s spectral variation. Inspect the residual carefully.');
   return {matches:selected,x,query:q,eligible,compared,excludedCoverage,excludedResolution,excludedIdentity,warnings,elapsedMs:performance.now()-started,settings,queryName:query.name};
@@ -511,6 +557,7 @@ const grid = {start: 500, step: 2, count: 2251};
 const methods = byId('method');
 for (const [key, name] of Object.entries(METHOD_NAMES)) methods.add(new Option(name, key));
 methods.value = DEFAULT_SETTINGS.method;
+methods.addEventListener('change', () => { byId('band-help').hidden = methods.value !== 'bands'; });
 
 function referenceMetadata(name) {
   const geometry = name.match(/_i(\d+(?:\.\d+)?)[;_]e(\d+(?:\.\d+)?)(?:_|$)/i);
@@ -1166,6 +1213,7 @@ function searchVnir(catalogue, matrix, query, settings) {
     return true;
   });
   const warnings = [...query.notes, 'VNIR scores use the displayed overlap on a 5 nm grid. Each result must cover at least 80% of the requested interval without crossing a data gap.'];
+  if (method === 'bands') warnings.push(BAND_SCORE_NOTE);
   if (!matches.length) warnings.push('No references met the overlap and matching requirements for this interval.');
   return {vnir: true, settings, queryName: query.name, eligible, compared: matches.length,
     matches: unique.slice(0, settings.top), warnings};
