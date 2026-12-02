@@ -23,6 +23,13 @@ summary { cursor: pointer; margin-bottom: .55rem; }
 canvas { width: 100%; height: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; overflow-wrap: anywhere; }
+.library-progress { position: relative; height: 2rem; margin-top: .75rem; border-radius: .4rem; overflow: hidden; background: #e7eef1; }
+.library-progress progress { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.loading-spectrum { position: absolute; inset: 0; background: linear-gradient(90deg, #29669d, #087e88 40%, #a34a55 75%, #a95625); clip-path: polygon(0 76%, 9% 74%, 18% 63%, 25% 72%, 34% 50%, 40% 14%, 44% 69%, 52% 62%, 59% 29%, 63% 67%, 72% 55%, 78% 39%, 83% 66%, 92% 61%, 100% 68%, 100% 100%, 0 100%); }
+.loading-spectrum::after { content: ''; position: absolute; inset: 0; background: #e7eef1bb; transform: translateX(var(--loaded, 0%)); transition: transform .2s ease-out; }
+.library-progress:has(progress:indeterminate) .loading-spectrum::after { animation: spectral-scan 1.4s ease-in-out infinite alternate; }
+@keyframes spectral-scan { from { transform: translateX(10%); } to { transform: translateX(85%); } }
+@media (prefers-reduced-motion: reduce) { .loading-spectrum::after { animation: none !important; transition: none; } }
 #error { color: #8b2525; }
 </style>
 <main>
@@ -30,7 +37,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
   <h1>IR Spectral Matcher</h1>
   <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
   <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
-  <p id="library-status" role="status">Loading the IRIS library…</p>
+  <p id="library-status" role="status">Reference data load when you start a match.</p>
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
@@ -45,7 +52,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       <label id="resolution-control">Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
     </div>
-    <details>
+    <details id="reference-options">
       <summary>Reference files and filters</summary>
       <div class="grid">
       <label>Optional reference files <input id="references" type="file" multiple>
@@ -82,6 +89,10 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       </ul>
     </details>
     <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
+    <div id="library-progress" class="library-progress" hidden>
+      <progress id="download-progress" aria-label="Reference library download"></progress>
+      <div class="loading-spectrum" aria-hidden="true"></div>
+    </div>
     <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
   </form>
   <section id="results" hidden>
@@ -574,7 +585,7 @@ function loadBuiltIn(name) {
 async function loadSource(name) {
   const path = name === 'iris' ? '/iris/library/' : '/iris/library/relab/';
   const [catalogue, buffer] = await Promise.all([
-    fetchLibraryFile(path + 'catalogue.json').then(response => response.json()),
+    loadCatalogue(path),
     loadSpectra(path, name),
   ]);
   if (name === 'iris') {
@@ -597,7 +608,7 @@ async function loadSpectra(path, name) {
   const stem = name === 'iris' ? 'spectra.f32.part' : 'spectra.f32.gz.part';
   const count = name === 'iris' ? 2 : 6;
   const parts = await Promise.all(Array.from({length: count}, (_, i) =>
-    fetchLibraryFile(path + stem + (i + 1)).then(response => response.arrayBuffer()),
+    downloadLibraryFile(path + stem + (i + 1), response => response.arrayBuffer()),
   ));
   const blob = new Blob(parts);
   if (name === 'iris') return blob.arrayBuffer();
@@ -612,26 +623,70 @@ async function fetchLibraryFile(url) {
 }
 
 const sourceNames = {both: 'IRIS + RELAB', iris: 'IRIS', relab: 'RELAB'};
+const catalogueCache = new Map();
+let progress;
 let librarySelection = 0;
-async function refreshLibrarySelection() {
+
+function showProgress(stage, max, value) {
+  const box = byId('library-progress');
+  const bar = byId('download-progress');
+  box.hidden = false;
+  if (value == null) bar.removeAttribute('value');
+  else {
+    bar.max = max;
+    bar.value = value;
+    box.style.setProperty('--loaded', (100 * value / max) + '%');
+  }
+  byId('status').textContent = stage;
+}
+
+async function downloadLibraryFile(url, read) {
+  const tracker = progress;
+  const result = await read(await fetchLibraryFile(url));
+  if (tracker && tracker === progress) {
+    tracker.done++;
+    showProgress(tracker.label + ' · ' + tracker.done + ' of ' + tracker.total + ' files loaded',
+      tracker.total, tracker.done);
+  }
+  return result;
+}
+
+function loadCatalogue(path) {
+  if (!catalogueCache.has(path)) {
+    catalogueCache.set(path, fetchLibraryFile(path + 'catalogue.json').then(response => response.json()).catch(error => {
+      catalogueCache.delete(path);
+      throw error;
+    }));
+  }
+  return catalogueCache.get(path);
+}
+
+async function refreshLibrarySelection(event) {
   const ticket = ++librarySelection;
-  byId('results').hidden = byId('error').hidden = true;
+  if (!running && event?.type !== 'toggle') byId('results').hidden = byId('error').hidden = true;
   const files = Array.from(byId('references').files);
   const source = value('library-source');
+  const vnir = Number(value('min')) < 2;
   const status = byId('library-status');
   byId('library-source').disabled = !!files.length || running;
-  status.textContent = files.length ? 'Using your selected reference files.' : 'Loading ' + sourceNames[source] + '…';
+  if (running) return;
+  status.textContent = files.length ? 'Using your selected reference files.' :
+    (vnir ? 'RELAB VNIR' : sourceNames[source]) + ' selected. Spectra load when you start a match.';
+  if (!byId('reference-options').open) return;
   try {
     const catalogueFile = files.find(file => file.name === 'catalogue.json');
-    const records = catalogueFile ? JSON.parse(await catalogueFile.text()).records :
-      files.length ? files.map(file => referenceMetadata(file.name)) : (await loadBuiltIn(source))[0].records;
-    if (ticket !== librarySelection) return;
-    setFilterOptions(records);
-    if (!files.length) status.textContent = records.length.toLocaleString() + ' ' + sourceNames[source] + ' reflectance measurements ready to search.';
+    let records;
+    if (catalogueFile) records = JSON.parse(await catalogueFile.text()).records;
+    else if (files.length) records = files.map(file => referenceMetadata(file.name));
+    else if (vnir) records = (await loadCatalogue('./vnir/')).records.map(vnirRecord);
+    else {
+      const paths = {iris: ['/iris/library/'], relab: ['/iris/library/relab/'],
+        both: ['/iris/library/', '/iris/library/relab/']};
+      records = (await Promise.all(paths[source].map(loadCatalogue))).flatMap(catalogue => catalogue.records);
+    }
+    if (ticket === librarySelection && !running) setFilterOptions(records);
   } catch {
-    if (ticket !== librarySelection) return;
-    setFilterOptions([]);
-    status.textContent = 'Could not load the reference library. Select Find matches to retry.';
+    if (ticket === librarySelection && !running) status.textContent = 'Could not load filter options. Find matches will retry the library.';
   }
 }
 
@@ -966,23 +1021,28 @@ const vnirGrid = {start: 350, step: 5, count: 431};
 const vnirWaves = Array.from({length: vnirGrid.count}, (_, i) => vnirGrid.start + i * vnirGrid.step);
 let vnirLibrary;
 
+function vnirRecord([productId, specimen, name, grain, i, e], index) {
+  return {index, productId, sampleId: specimen.toLowerCase(), name, grain, source: 'RELAB',
+    incidence: i === '' ? undefined : Number(i), emergence: e === '' ? undefined : Number(e)};
+}
+
 function loadVnir() {
   vnirLibrary ??= (async () => {
     const path = './vnir/';
-    const {records, companions, parts} = await fetchLibraryFile(path + 'catalogue.json').then(r => r.json());
+    const {records, companions, parts} = await loadCatalogue(path);
+    if (progress) progress.total = parts;
     const matrix = new Float32Array(records.length * vnirGrid.count);
     await Promise.all(Array.from({length: parts}, async (_, part) => {
-      const response = await fetchLibraryFile(path + 'spectra-' + part + '.f32.gz');
-      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-      const values = new Float32Array(await new Response(stream).arrayBuffer());
+      const bytes = await downloadLibraryFile(path + 'spectra-' + part + '.f32.gz', async response => {
+        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).arrayBuffer();
+      });
+      const values = new Float32Array(bytes);
       const rows = Math.min(1000, records.length - 1000 * part);
       if (rows <= 0 || values.length !== rows * vnirGrid.count) throw new Error('VNIR library data are incomplete.');
       matrix.set(values, part * 1000 * vnirGrid.count);
     }));
-    return [{grid: vnirGrid, companions, records: records.map(([productId, specimen, name, grain, i, e], index) => ({
-      index, productId, sampleId: specimen.toLowerCase(), name, grain, source: 'RELAB',
-      incidence: i === '' ? undefined : Number(i), emergence: e === '' ? undefined : Number(e),
-    }))}, matrix];
+    return [{grid: vnirGrid, companions, records: records.map(vnirRecord)}, matrix];
   })().catch(error => {
     vnirLibrary = undefined;
     throw error;
@@ -1077,7 +1137,7 @@ async function run(demo) {
   byId('library-source').disabled = true;
   byId('references').disabled = true;
   byId('results').hidden = byId('error').hidden = true;
-  byId('status').textContent = 'Matching spectra…';
+  showProgress('Reading query…');
   try {
     await new Promise(resolve => setTimeout(resolve, 0));
     const genericResolution = Number(value('native'));
@@ -1086,6 +1146,14 @@ async function run(demo) {
     if (!demo && input !== inspectedFile) await describeQuery();
     const files = Array.from(byId('references').files);
     const source = value('library-source');
+    const vnirSearch = !demo && Number(value('min')) < 2;
+    const needsIris = (demo || (!files.length && !vnirSearch && source !== 'relab')) && !builtInLibraries.has('iris');
+    const needsRelab = !files.length && !vnirSearch && source !== 'iris' && !builtInLibraries.has('relab');
+    if ((!files.length && vnirSearch && !vnirLibrary) || needsIris || needsRelab) {
+      const label = vnirSearch ? 'Loading RELAB VNIR' : 'Loading reference spectra';
+      progress = {label, done: 0, total: (needsIris ? 2 : 0) + (needsRelab ? 6 : 0)};
+      showProgress(label + '…');
+    }
     const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
     const vnir = !demo && Number(value('min')) < 2;
     if (demo && Number(value('min')) < 2) {
@@ -1116,6 +1184,8 @@ async function run(demo) {
       sampling: vnir ? 'native' : value('sampling'),
       filters: {...EMPTY_FILTERS, geometry: value('geometry'), grain: value('grain')},
     };
+    showProgress('Scoring matches…');
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
     const result = vnir ? searchVnir(catalogue, matrix, query, settings) : searchLibrary(catalogue, matrix, query, settings);
     const yLabel = byId('ylabel');
     if (['Reflectance', 'Emissivity', 'Reflectance / proxy'].includes(yLabel.value)) {
@@ -1127,6 +1197,8 @@ async function run(demo) {
     byId('error').textContent = error.message;
     byId('error').hidden = false;
   } finally {
+    progress = undefined;
+    byId('library-progress').hidden = true;
     byId('status').textContent = '';
     running = false;
     byId('references').disabled = false;
@@ -1196,6 +1268,10 @@ async function describeQuery() {
 
 byId('query').addEventListener('change', describeQuery);
 byId('min').addEventListener('input', updateRangeControls);
+byId('min').addEventListener('change', refreshLibrarySelection);
+byId('reference-options').addEventListener('toggle', event => {
+  if (byId('reference-options').open) refreshLibrarySelection(event);
+});
 byId('references').addEventListener('change', describeQuery);
 byId('import-settings').addEventListener('change', describeQuery);
 byId('references').addEventListener('change', refreshLibrarySelection);
