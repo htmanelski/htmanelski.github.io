@@ -33,34 +33,39 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
-        <small>IRIS, text tables (.csv, .tsv, .txt, .tab, .asc), or plain-text JCAMP-DX (.jdx, .dx).</small></label>
+        <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
       <label>Reference library <select id="library-source">
         <option value="both" selected>IRIS + RELAB</option>
         <option value="iris">IRIS only</option>
         <option value="relab">RELAB only</option>
       </select></label>
-      <label>Optional reference files <input id="references" type="file" multiple>
-        <small>Select files to override the built-in library for your search.</small></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
       <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
+    </div>
+    <details>
+      <summary>Reference files and filters</summary>
+      <div class="grid">
+      <label>Optional reference files <input id="references" type="file" multiple>
+        <small>Select files to override the built-in library for your search.</small></label>
       <label>Viewing geometry <select id="geometry"><option value="all">Any geometry</option></select></label>
       <label>Grain size <select id="grain"><option value="all">Any grain size</option></select></label>
       <label>Wavelength sampling <select id="sampling">
         <option value="native">Standard comparison grid</option>
         <option value="mertis">Approximate MERTIS TIS · 78 channels, 7–14 µm</option>
       </select><small>The MERTIS option uses evenly spaced wavelengths for ranking and plotting. It does not apply measured instrument response functions.</small></label>
-    </div>
-    <details>
-      <summary>Import settings</summary>
-      <p>Table settings apply to the query and uploaded references. For multi-column files, select the two columns by number or export the same two-column layout for each file. For mission products, extract one calibrated reflectance or emissivity spectrum with its wavelength or wavenumber axis first.</p>
+      </div>
+    </details>
+    <details id="import-settings">
+      <summary>Advanced import settings</summary>
+      <p>Column, unit, and quantity overrides apply to the query and uploaded reference tables. Blank column fields use the file headers.</p>
       <div class="grid">
       <label>Table coordinate units <select id="axis"><option value="auto">Infer from file</option><option value="wavelength">Wavelength (µm)</option><option value="nm">Wavelength (nm)</option><option value="wavenumber">Wavenumber (cm⁻¹)</option></select></label>
       <label>Table quantity <select id="quantity"><option value="auto">Use header, otherwise reflectance</option><option value="reflectance">Reflectance</option><option value="emissivity">Emissivity</option></select></label>
       <label>Table value scale <select id="scale"><option value="auto">Use header, otherwise fraction</option><option value="fraction">Fraction (0–1)</option><option value="percent">Percent (0–100)</option></select></label>
-      <label>Coordinate column <input id="x-column" type="number" min="1" step="1" value="1" required></label>
-      <label>Value column <input id="y-column" type="number" min="1" step="1" value="2" required></label>
+      <label>Coordinate column <input id="x-column" type="number" min="1" step="1" placeholder="Auto"></label>
+      <label>Value column <input id="y-column" type="number" min="1" step="1" placeholder="Auto"></label>
       <label>Resolution for files without metadata (cm⁻¹) <input id="native" type="number" min="0.01" max="64" step="any" value="4" required>
         <small>Enter the instrument resolution, which can differ from sample spacing.</small></label>
       <label class="check"><input id="emissivity-proxy" type="checkbox"> Use 1 − emissivity as a reflectance proxy</label>
@@ -129,10 +134,16 @@ const numericToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const readNumber = value => numericToken.test(value) ? Number(value.replace(/[dD]/, 'e')) : NaN;
 
 function coordinateUnit(header) {
-  const units = header.toLowerCase().replace(/μ/g, 'µ').replace(/−/g, '-');
+  const units = header.toLowerCase().replace(/_/g, ' ').replace(/μ/g, 'µ').replace(/−/g, '-');
   if (/wavenumber|cm\s*(?:\^?\s*-\s*1|⁻¹)|1\s*\/\s*cm/.test(units)) return 'wavenumber';
   if (/\bnm\b|nanomet/.test(units)) return 'nm';
   if (/wavelength|micron|micromet|µm|\bum\b/.test(units)) return 'wavelength';
+  return undefined;
+}
+
+function quantityLabel(header) {
+  if (/emissivity|emittance/i.test(header)) return 'emissivity';
+  if (/reflectance|reflection/i.test(header)) return 'reflectance';
   return undefined;
 }
 
@@ -140,9 +151,7 @@ function measuredQuantity(header) {
   if (/radiance|brightness.?temperature|absorbance|transmittance|%transmission|optical density/i.test(header)) {
     throw new Error('Select a reflectance or emissivity column. Convert radiance or brightness temperature to emissivity outside the matcher.');
   }
-  if (/emissivity|emittance/i.test(header)) return 'emissivity';
-  if (/reflectance|reflection/i.test(header)) return 'reflectance';
-  return undefined;
+  return quantityLabel(header);
 }
 
 function parseJcamp(lines) {
@@ -213,9 +222,9 @@ export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options
     ({rows, axis, quantity, units: header} = parsed);
     scale = 'auto';
   } else {
-    const xColumn = options.xColumn ?? 1, yColumn = options.yColumn ?? 2;
-    if (!iris && (!Number.isInteger(xColumn) || !Number.isInteger(yColumn) ||
-        Math.min(xColumn, yColumn) < 1 || xColumn === yColumn)) {
+    let xColumn = options.xColumn, yColumn = options.yColumn;
+    if (!iris && ([xColumn, yColumn].some(column => column != null &&
+        (!Number.isInteger(column) || column < 1)) || (xColumn != null && xColumn === yColumn))) {
       throw new Error('Choose two distinct, positive table column numbers.');
     }
     if (iris && !/wavenumber.*wavelength.*reflectance/i.test(lines[marker + 1] ?? '')) {
@@ -232,11 +241,31 @@ export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options
         .map(cell => cell.trim().replace(/^"|"$/g, ''));
       if (/^[#%!]/.test(line) || (!rows.length && !cells.some(cell => Number.isFinite(readNumber(cell))))) {
         metadata.push(clean);
-        if (!/^[^,;\t]+:\s/.test(clean) && cells.length >= Math.max(xColumn, yColumn) &&
-            (coordinateUnit(cells[xColumn - 1]) || /^(x|lambda|wavenumber|wavelength)$/i.test(cells[xColumn - 1]))) {
+        if (!/^[^,;\t]+:\s/.test(clean) &&
+            cells.some(cell => coordinateUnit(cell) || /^(x|lambda)$/i.test(cell))) {
           tableHeader = cells;
         }
         continue;
+      }
+      if (!iris && !rows.length) {
+        if (tableHeader.length !== cells.length) tableHeader = [];
+        const detectedAxis = tableHeader.findIndex(cell => coordinateUnit(cell));
+        const values = tableHeader.flatMap((cell, index) => quantityLabel(cell) ? [index + 1] : []);
+        const requestedQuantity = options.quantity === 'auto' ? undefined : options.quantity;
+        const matchingValues = requestedQuantity
+          ? values.filter(column => quantityLabel(tableHeader[column - 1]) === requestedQuantity) : values;
+        if (yColumn == null && matchingValues.length > 1) {
+          throw new Error('More than one spectral value column was found. Choose a value column in Advanced import settings.');
+        }
+        if (xColumn == null && detectedAxis < 0 && cells.length > 2) {
+          throw new Error('The spectral coordinate column could not be identified. Choose it in Advanced import settings.');
+        }
+        xColumn ??= detectedAxis >= 0 ? detectedAxis + 1 : 1;
+        if (yColumn == null && !matchingValues.length && cells.length > 2) {
+          throw new Error('The spectral value column could not be identified. Choose it in Advanced import settings.');
+        }
+        yColumn ??= matchingValues[0] ?? (xColumn === 1 ? 2 : 1);
+        if (xColumn === yColumn) throw new Error('Choose distinct coordinate and value columns in Advanced import settings.');
       }
       const x = readNumber(cells[iris ? 0 : xColumn - 1]);
       const y = readNumber(cells[iris ? 2 : yColumn - 1]);
@@ -257,6 +286,7 @@ export function parseSpectrum(text, name, axis = 'auto', scale = 'auto', options
     } else {
       const declared = measuredQuantity(header);
       quantity = options.quantity && options.quantity !== 'auto' ? options.quantity : declared ?? 'reflectance';
+      if (!declared && (!options.quantity || options.quantity === 'auto')) notes.push('No quantity label found. Read as reflectance.');
       if (declared && quantity !== declared) throw new Error('The selected quantity disagrees with the table header.');
       if (axis === 'auto' && rows.length) {
         axis = coordinateUnit(axisHeader);
@@ -501,7 +531,8 @@ async function loadLibrary(files, nativeResolution) {
 
 function parseInput(text, name) {
   const spectrum = parseSpectrum(text, name, value('axis'), value('scale'), {
-    xColumn: Number(value('x-column')), yColumn: Number(value('y-column')),
+    xColumn: byId('x-column').valueAsNumber || undefined,
+    yColumn: byId('y-column').valueAsNumber || undefined,
     quantity: value('quantity'),
   });
   if (spectrum.quantity === 'emissivity' && byId('emissivity-proxy').checked) {
@@ -820,7 +851,7 @@ function render(result, catalogue, matrix, query, skipped) {
   byId('plot').hidden = byId('legend').hidden = byId('plot-options').hidden = !hasMatches;
   byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
   byId('summary').textContent = [
-    result.queryName + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
+    result.queryName + ' · ' + (query.proxy ? 'Reflectance proxy' : query.quantity === 'emissivity' ? 'Emissivity' : 'Reflectance') + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
     result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS channels compared.' : '',
     ...result.warnings,
     ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
@@ -920,7 +951,8 @@ async function run(demo) {
     const source = value('library-source');
     const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
     if (query.quantity === 'emissivity' && !files.length) {
-      throw new Error('Upload emissivity references or enable the 1 − emissivity proxy for the built-in reflectance libraries.');
+      byId('import-settings').open = true;
+      throw new Error('Upload emissivity references or enable the 1 − emissivity proxy under Advanced import settings.');
     }
     const {library, skipped} = files.length
       ? await loadLibrary(files, genericResolution)
@@ -965,6 +997,37 @@ byId('settings').addEventListener('submit', event => {
 });
 byId('demo').addEventListener('click', () => run(true));
 
+let inspection = 0;
+async function describeQuery() {
+  const request = ++inspection;
+  const file = byId('query').files[0];
+  const info = byId('query-info');
+  if (!file) {
+    info.textContent = 'IRIS, text tables, or uncompressed JCAMP-DX.';
+    return;
+  }
+  info.textContent = 'Reading spectrum…';
+  let description;
+  try {
+    const spectrum = parseInput(await file.text(), file.name);
+    const quantity = spectrum.proxy ? 'Emissivity → reflectance proxy' :
+      spectrum.quantity === 'emissivity' ? 'Emissivity' :
+      spectrum.notes.some(note => note.startsWith('No quantity label')) ? 'Assumed reflectance' : 'Reflectance';
+    const min = (1e4 / spectrum.x.at(-1)).toFixed(2);
+    const max = (1e4 / spectrum.x[0]).toFixed(2);
+    description = `${quantity} · ${min}–${max} µm`;
+    if (spectrum.quantity === 'emissivity' && !byId('references').files.length) {
+      description += ' · Upload emissivity references for a direct match.';
+    }
+  } catch (error) {
+    description = error.message;
+  }
+  if (request === inspection) info.textContent = description;
+}
+
+byId('query').addEventListener('change', describeQuery);
+byId('references').addEventListener('change', describeQuery);
+byId('import-settings').addEventListener('change', describeQuery);
 byId('references').addEventListener('change', refreshLibrarySelection);
 byId('library-source').addEventListener('change', refreshLibrarySelection);
 
