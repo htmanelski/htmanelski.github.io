@@ -10,6 +10,7 @@ h1 { margin-bottom: .25rem; }
 a { color: #195c7c; }
 form, section { background: white; border: 1px solid #d0dbe1; border-radius: .75rem; padding: 1rem; margin-top: 1rem; }
 .grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+[hidden] { display: none !important; }
 label { display: grid; gap: .2rem; align-content: start; }
 input, select, button { font: inherit; color: inherit; border: 1px solid #859aa7; border-radius: .3rem; padding: .35rem .5rem; min-width: 0; }
 button { cursor: pointer; }
@@ -27,21 +28,21 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
 <main>
   <a href="/">Henry Manelski</a>
   <h1>IR Spectral Matcher</h1>
-  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>. Your query stays in this browser.</p>
+  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
   <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
   <p id="library-status" role="status">Loading the IRIS library…</p>
   <form id="settings">
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
         <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
-      <label>Reference library <select id="library-source">
+      <label id="library-control">Reference library <select id="library-source">
         <option value="both" selected>IRIS + RELAB</option>
         <option value="iris">IRIS only</option>
         <option value="relab">RELAB only</option>
       </select></label>
-      <label>Start wavelength (µm) <input id="min" type="number" min="2" max="20" step="any" value="7" required></label>
-      <label>End wavelength (µm) <input id="max" type="number" min="2" max="20" step="any" value="14" required></label>
-      <label>Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
+      <label>Start wavelength (µm) <input id="min" type="number" min="0.35" max="20" step="any" value="7" required></label>
+      <label>End wavelength (µm) <input id="max" type="number" min="0.35" max="20" step="any" value="14" required></label>
+      <label id="resolution-control">Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
       <label>Matching method <select id="method"></select></label>
     </div>
     <details>
@@ -51,7 +52,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
         <small>Select files to override the built-in library for your search.</small></label>
       <label>Viewing geometry <select id="geometry"><option value="all">Any geometry</option></select></label>
       <label>Grain size <select id="grain"><option value="all">Any grain size</option></select></label>
-      <label>Wavelength sampling <select id="sampling">
+      <label id="sampling-control">Wavelength sampling <select id="sampling">
         <option value="native">Standard comparison grid</option>
         <option value="mertis">Approximate MERTIS TIS · 78 channels, 7–14 µm</option>
       </select><small>The MERTIS option uses evenly spaced wavelengths for ranking and plotting. It does not apply measured instrument response functions.</small></label>
@@ -884,12 +885,38 @@ function render(result, catalogue, matrix, query, skipped) {
     const metadata = [record.source, grain, geometryLabel(record)].filter(Boolean).join(' · ');
     reference.append(name);
     if (metadata) reference.append(' · ' + metadata);
+    if (result.vnir) {
+      const range = (1e4 / match.x.at(-1)).toFixed(3) + '–' + (1e4 / match.x[0]).toFixed(3);
+      reference.append(' · ' + range + ' µm scored (' + Math.round(100 * match.overlap) + '% overlap)');
+      const companions = catalogue.companions?.[record.sampleId] ?? [];
+      if (companions.length) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Same specimen · ' + companions.length + ' MIR ' +
+          (companions.length === 1 ? 'spectrum' : 'spectra');
+        details.append(summary);
+        for (const [productId, grain, incidence, emergence] of companions) {
+          const href = sourceRecordUrl({source: 'RELAB', productId});
+          if (!href) continue;
+          const link = document.createElement('a');
+          link.href = href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = [productId.split(':').at(-1), grain && grain !== 'Unspecified' ? grain + ' µm' : '',
+            geometryLabel({incidence, emergence})].filter(Boolean).join(' · ');
+          const entry = document.createElement('div');
+          entry.append(link);
+          details.append(entry);
+        }
+        reference.append(details);
+      }
+    }
     reference.append(' ', button);
     row.insertCell().textContent = match.score.toPrecision(4);
     cfCells.push(row.insertCell());
   }
   function refreshPlot() {
-    const showCF = hasMatches && byId('show-cf').checked;
+    const showCF = !result.vnir && hasMatches && byId('show-cf').checked;
     const min = Number(value('cf-min')), max = Number(value('cf-max'));
     const validWindow = min >= 2 && max <= 20 && min < max;
     byId('cf-heading').hidden = byId('cf-note').hidden = !showCF;
@@ -913,14 +940,15 @@ function render(result, catalogue, matrix, query, skipped) {
     }
     const name = catalogue.records[selected.index].name;
     const markers = [[queryCF, '#182736'], [referenceCF, '#9a521a']];
-    drawPlot(result, selected, name, markers);
+    const plotted = result.vnir ? {...result, x: selected.x, query: selected.query} : result;
+    drawPlot(plotted, selected, name, markers);
     byId('save-plot').onclick = async () => {
       const button = byId('save-plot');
       const status = byId('download-status');
       status.hidden = true;
       button.disabled = true;
       try {
-        await downloadPlot(result, selected, name, markers, showCF ? byId('cf-note').textContent : '');
+        await downloadPlot(plotted, selected, name, markers, showCF ? byId('cf-note').textContent : '');
       } catch {
         status.textContent = 'Could not download the plot. Please try again.';
         status.hidden = false;
@@ -933,6 +961,114 @@ function render(result, catalogue, matrix, query, skipped) {
   byId('results').hidden = false;
   refreshPlot();
 }
+
+const vnirGrid = {start: 350, step: 5, count: 431};
+const vnirWaves = Array.from({length: vnirGrid.count}, (_, i) => vnirGrid.start + i * vnirGrid.step);
+let vnirLibrary;
+
+function loadVnir() {
+  vnirLibrary ??= (async () => {
+    const path = './vnir/';
+    const {records, companions, parts} = await fetchLibraryFile(path + 'catalogue.json').then(r => r.json());
+    const matrix = new Float32Array(records.length * vnirGrid.count);
+    await Promise.all(Array.from({length: parts}, async (_, part) => {
+      const response = await fetchLibraryFile(path + 'spectra-' + part + '.f32.gz');
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      const values = new Float32Array(await new Response(stream).arrayBuffer());
+      const rows = Math.min(1000, records.length - 1000 * part);
+      if (rows <= 0 || values.length !== rows * vnirGrid.count) throw new Error('VNIR library data are incomplete.');
+      matrix.set(values, part * 1000 * vnirGrid.count);
+    }));
+    return [{grid: vnirGrid, companions, records: records.map(([productId, specimen, name, grain, i, e], index) => ({
+      index, productId, sampleId: specimen.toLowerCase(), name, grain, source: 'RELAB',
+      incidence: i === '' ? undefined : Number(i), emergence: e === '' ? undefined : Number(e),
+    }))}, matrix];
+  })().catch(error => {
+    vnirLibrary = undefined;
+    throw error;
+  });
+  return vnirLibrary;
+}
+
+function vnirSamples(spectrum) {
+  const x = spectrum.x.map(v => 1e7 / v).reverse();
+  const y = [...spectrum.y].reverse();
+  const maxGap = Math.max(10, 3 * median(x.slice(1).map((w, i) => w - x[i])));
+  let i = 0;
+  return vnirWaves.map(w => {
+    while (i + 1 < x.length - 1 && x[i + 1] < w) i++;
+    if (w < x[i] - 1e-8 || w > x[i + 1] + 1e-8) return NaN;
+    if (Math.abs(w - x[i]) < 1e-8) return y[i];
+    if (Math.abs(w - x[i + 1]) < 1e-8) return y[i + 1];
+    if (x[i + 1] - x[i] > maxGap) return NaN;
+    return y[i] + (y[i + 1] - y[i]) * (w - x[i]) / (x[i + 1] - x[i]);
+  });
+}
+
+function searchVnir(catalogue, matrix, query, settings) {
+  const {min, max, method} = settings;
+  if (!(min >= .35 && max <= 2.5 && min < max)) {
+    throw new Error('Choose a VNIR comparison interval within 0.35–2.50 µm.');
+  }
+  if (query.x.filter(x => 1e4 / x >= min - 1e-8 && 1e4 / x <= max + 1e-8).length < 20) {
+    throw new Error('The VNIR interval needs at least 20 measured query points.');
+  }
+  const first = vnirWaves.findIndex(w => w >= min * 1000 - 1e-8);
+  const last = vnirWaves.findLastIndex(w => w <= max * 1000 + 1e-8);
+  const q = vnirSamples(query);
+  const matches = [];
+  let eligible = 0;
+  for (const r of catalogue.records) {
+    if ((r.quantity ?? 'reflectance') !== (query.quantity ?? 'reflectance') || !matchesFilters(r, settings.filters)) continue;
+    eligible++;
+    const row = matrix.subarray(r.index * vnirGrid.count, (r.index + 1) * vnirGrid.count);
+    let start = first, bestStart = first, bestEnd = first - 1;
+    for (let i = first; i <= last; i++) {
+      if (!Number.isFinite(q[i]) || !Number.isFinite(row[i])) {
+        start = i + 1;
+      } else if (i - start > bestEnd - bestStart) {
+        bestStart = start;
+        bestEnd = i;
+      }
+    }
+    const overlap = (vnirWaves[bestEnd] - vnirWaves[bestStart]) / (1000 * (max - min));
+    if (!(overlap >= .8) || bestEnd - bestStart + 1 < 20) continue;
+    const wavelengths = vnirWaves.slice(bestStart, bestEnd + 1);
+    const queryValues = q.slice(bestStart, bestEnd + 1).reverse();
+    const raw = Array.from(row.slice(bestStart, bestEnd + 1)).reverse();
+    const x = wavelengths.reverse().map(w => 1e7 / w);
+    const fit = fitSpectrum(queryValues, raw, x, method);
+    if (fit) matches.push({index: r.index, ...fit, raw, query: queryValues, overlap, x});
+  }
+  matches.sort((a, b) => a.score - b.score || b.overlap - a.overlap);
+  const seen = new Set();
+  const unique = matches.filter(match => {
+    const id = catalogue.records[match.index].sampleId;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  const warnings = [...query.notes, 'VNIR scores use the displayed overlap on a 5 nm grid. Each result must cover at least 80% of the requested interval without crossing a data gap.'];
+  if (!matches.length) warnings.push('No references met the overlap and matching requirements for this interval.');
+  return {vnir: true, settings, queryName: query.name, eligible, compared: matches.length,
+    matches: unique.slice(0, settings.top), warnings};
+}
+
+async function uploadedVnir(files) {
+  const records = [], rows = [], skipped = [];
+  for (const file of files) {
+    try {
+      const spectrum = parseInput(await file.text(), file.name);
+      rows.push(...vnirSamples(spectrum));
+      records.push({index: records.length, name: file.name, sampleId: file.name,
+        quantity: spectrum.quantity, proxy: spectrum.proxy, ...referenceMetadata(file.name)});
+    } catch (error) {
+      skipped.push(file.name + ' (' + error.message + ')');
+    }
+  }
+  return {library: [{grid: vnirGrid, records}, Float32Array.from(rows)], skipped};
+}
+
 
 let running = false;
 async function run(demo) {
@@ -947,19 +1083,26 @@ async function run(demo) {
     const genericResolution = Number(value('native'));
     const input = byId('query').files[0];
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
+    if (!demo && input !== inspectedFile) await describeQuery();
     const files = Array.from(byId('references').files);
     const source = value('library-source');
     const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
+    const vnir = !demo && Number(value('min')) < 2;
+    if (demo && Number(value('min')) < 2) {
+      byId('min').value = 7;
+      byId('max').value = 14;
+      updateRangeControls();
+    }
     if (query.quantity === 'emissivity' && !files.length) {
       byId('import-settings').open = true;
       throw new Error('Upload emissivity references or enable the 1 − emissivity proxy under Advanced import settings.');
     }
-    const {library, skipped} = files.length
-      ? await loadLibrary(files, genericResolution)
-      : {library: await loadBuiltIn(source), skipped: []};
+    const {library, skipped} = vnir
+      ? (files.length ? await uploadedVnir(files) : {library: await loadVnir(), skipped: []})
+      : (files.length ? await loadLibrary(files, genericResolution) : {library: await loadBuiltIn(source), skipped: []});
     setFilterOptions(library[0].records);
     if (!files.length) byId('library-status').textContent =
-      library[0].records.length.toLocaleString() + ' ' + sourceNames[source] + ' reflectance measurements ready to search.';
+      library[0].records.length.toLocaleString() + ' ' + (vnir ? 'RELAB VNIR' : sourceNames[source]) + ' reflectance measurements ready to search.';
     // The quartz example index is an identity only if the search includes the original IRIS rows.
     if (demo && (files.length || source === 'relab')) delete query.libraryIndex;
     const [catalogue, matrix] = library;
@@ -970,10 +1113,10 @@ async function run(demo) {
       ...DEFAULT_SETTINGS,
       min: Number(value('min')), max: Number(value('max')), method: value('method'),
       resolution: Number(value('resolution')), queryResolution: query.resolution ?? genericResolution,
-      sampling: value('sampling'),
+      sampling: vnir ? 'native' : value('sampling'),
       filters: {...EMPTY_FILTERS, geometry: value('geometry'), grain: value('grain')},
     };
-    const result = searchLibrary(catalogue, matrix, query, settings);
+    const result = vnir ? searchVnir(catalogue, matrix, query, settings) : searchLibrary(catalogue, matrix, query, settings);
     const yLabel = byId('ylabel');
     if (['Reflectance', 'Emissivity', 'Reflectance / proxy'].includes(yLabel.value)) {
       yLabel.value = query.quantity === 'emissivity' ? 'Emissivity' :
@@ -998,11 +1141,22 @@ byId('settings').addEventListener('submit', event => {
 byId('demo').addEventListener('click', () => run(true));
 
 let inspection = 0;
+let inspectedFile;
+function updateRangeControls() {
+  const vnir = Number(value('min')) < 2;
+  for (const id of ['resolution-control', 'sampling-control', 'library-control']) byId(id).hidden = vnir;
+}
 async function describeQuery() {
   const request = ++inspection;
   const file = byId('query').files[0];
   const info = byId('query-info');
   if (!file) {
+    if (inspectedFile && Number(value('min')) < 2) {
+      byId('min').value = 7;
+      byId('max').value = 14;
+      updateRangeControls();
+    }
+    inspectedFile = undefined;
     info.textContent = 'IRIS, text tables, or uncompressed JCAMP-DX.';
     return;
   }
@@ -1013,9 +1167,24 @@ async function describeQuery() {
     const quantity = spectrum.proxy ? 'Emissivity → reflectance proxy' :
       spectrum.quantity === 'emissivity' ? 'Emissivity' :
       spectrum.notes.some(note => note.startsWith('No quantity label')) ? 'Assumed reflectance' : 'Reflectance';
-    const min = (1e4 / spectrum.x.at(-1)).toFixed(2);
-    const max = (1e4 / spectrum.x[0]).toFixed(2);
-    description = `${quantity} · ${min}–${max} µm`;
+    const min = 1e4 / spectrum.x.at(-1);
+    const max = 1e4 / spectrum.x[0];
+    if (request === inspection && inspectedFile !== file) {
+      const vnirMin = Math.max(.35, min);
+      const vnirMax = Math.min(2.5, max);
+      if (min < 2 && vnirMax - vnirMin >= .095) {
+        byId('min').value = Math.ceil((vnirMin - 1e-9) * 1000) / 1000;
+        byId('max').value = Math.floor((vnirMax + 1e-9) * 1000) / 1000;
+        byId('library-status').textContent = 'RELAB VNIR library selected by wavelength.';
+      } else if (Number(value('min')) < 2) {
+        byId('min').value = 7;
+        byId('max').value = 14;
+        refreshLibrarySelection();
+      }
+      inspectedFile = file;
+      updateRangeControls();
+    }
+    description = `${quantity} · ${min.toFixed(2)}–${max.toFixed(2)} µm`;
     if (spectrum.quantity === 'emissivity' && !byId('references').files.length) {
       description += ' · Upload emissivity references for a direct match.';
     }
@@ -1026,6 +1195,7 @@ async function describeQuery() {
 }
 
 byId('query').addEventListener('change', describeQuery);
+byId('min').addEventListener('input', updateRangeControls);
 byId('references').addEventListener('change', describeQuery);
 byId('import-settings').addEventListener('change', describeQuery);
 byId('references').addEventListener('change', refreshLibrarySelection);
