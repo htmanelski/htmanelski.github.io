@@ -105,7 +105,7 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       <summary>Plot options</summary>
       <div class="grid">
         <label>X-axis label <input id="xlabel" value="Wavelength (µm)"></label>
-        <label>Y-axis label <input id="ylabel" value="Reflectance"></label>
+        <label id="ylabel-control">Y-axis label <input id="ylabel" value="Reflectance"></label>
         <label>Axis label size (px) <input id="label-size" type="number" min="8" max="40" value="18"></label>
         <label>Tick label size (px) <input id="tick-size" type="number" min="8" max="32" value="16"></label>
         <label>Legend size (px) <input id="legend-size" type="number" min="8" max="36" value="16"></label>
@@ -119,6 +119,12 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
       <div class="actions"><button id="save-plot" type="button">Download PNG · 400 dpi</button></div>
       <p id="download-status" role="status" hidden></p>
     </details>
+    <label id="band-plot-control" hidden>Band shape plot
+      <select id="band-plot-view">
+        <option value="depth">Continuum-removed band depth</option>
+        <option value="original">Original spectral values</option>
+      </select>
+    </label>
     <p id="cf-note" hidden></p>
     <canvas id="plot" width="960" height="400" aria-label="Spectrum versus wavelength for the query and selected match"></canvas>
     <p id="legend"></p>
@@ -422,7 +428,7 @@ export function matchesFilters(r           ,f        ){
   return true;
 }
 
-const BAND_SCORE_NOTE = 'Band shape scores compare continuum-removed dips. The plot shows spectra at comparison sampling before continuum removal.';
+const BAND_SCORE_NOTE = 'Band shape scores compare continuum-removed dips at the comparison sampling.';
 
 function continuumDepths(values, wavelengths) {
   const hull = [];
@@ -818,6 +824,16 @@ function fontSize(id, fallback, max) {
 }
 
 function plotSeries(result, match, name) {
+  if (result.bandDepthView) {
+    const wavelengths = result.x.map(x => -10000 / x);
+    const depthPercent = values => Array.from(continuumDepths(values, wavelengths), depth => depth * 100);
+    return [
+      {values: depthPercent(result.query), color: '#182736', dash: [], width: 3,
+        legend: 'Dark solid: query band depth', label: 'Query band depth: ' + result.queryName},
+      {values: depthPercent(match.raw), color: '#9a521a', dash: [6, 4], width: 2,
+        legend: 'Brown dashed: reference band depth', label: 'Reference band depth: ' + name},
+    ];
+  }
   const hasFit = ['shape', 'slope'].includes(result.settings.method);
   return [
     {values: result.query, color: '#182736', dash: [], width: 3,
@@ -876,7 +892,8 @@ function drawPlot(result, match, name, markers, output) {
   ctx.save();
   ctx.translate(labelSize / 2 + 5, top + height / 2);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText(value('ylabel'), 0, 0, height);
+  const yLabel = result.bandDepthView ? 'Band depth (%)' : value('ylabel');
+  ctx.fillText(yLabel, 0, 0, height);
   ctx.restore();
   for (const [position, color] of markers) {
     if (position === null || position < minX || position > maxX) continue;
@@ -901,7 +918,7 @@ function drawPlot(result, match, name, markers, output) {
   if (output) return legend;
   byId('legend').textContent = legend;
   byId('legend').style.fontSize = fontSize('legend-size', 16, 36) + 'px';
-  canvas.setAttribute('aria-label', value('ylabel') + ' vs. ' + value('xlabel') + '. ' + legend);
+  canvas.setAttribute('aria-label', yLabel + ' vs. ' + value('xlabel') + '. ' + legend);
 }
 
 async function setPngResolution(blob, dpi) {
@@ -1055,8 +1072,13 @@ function render(result, catalogue, matrix, query, skipped) {
     row.insertCell().textContent = match.score.toPrecision(4);
     cfCells.push(row.insertCell());
   }
+  const bandPlot = hasMatches && result.settings.method === 'bands';
+  byId('band-plot-control').hidden = !bandPlot;
+  byId('band-plot-view').value = 'depth';
   function refreshPlot() {
-    const showCF = !result.vnir && hasMatches && byId('show-cf').checked;
+    const bandDepthView = bandPlot && value('band-plot-view') === 'depth';
+    byId('ylabel-control').hidden = bandDepthView;
+    const showCF = !bandDepthView && !result.vnir && hasMatches && byId('show-cf').checked;
     const min = Number(value('cf-min')), max = Number(value('cf-max'));
     const validWindow = min >= 2 && max <= 20 && min < max;
     byId('cf-heading').hidden = byId('cf-note').hidden = !showCF;
@@ -1080,7 +1102,9 @@ function render(result, catalogue, matrix, query, skipped) {
     }
     const name = catalogue.records[selected.index].name;
     const markers = [[queryCF, '#182736'], [referenceCF, '#9a521a']];
-    const plotted = result.vnir ? {...result, x: selected.x, query: selected.query} : result;
+    const plotted = {...result, bandDepthView,
+      x: result.vnir ? selected.x : result.x,
+      query: result.vnir ? selected.query : result.query};
     drawPlot(plotted, selected, name, markers);
     byId('save-plot').onclick = async () => {
       const button = byId('save-plot');
@@ -1098,6 +1122,7 @@ function render(result, catalogue, matrix, query, skipped) {
     };
   }
   byId('plot-options').oninput = refreshPlot;
+  byId('band-plot-view').onchange = refreshPlot;
   byId('results').hidden = false;
   refreshPlot();
 }
