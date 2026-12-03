@@ -214,8 +214,15 @@ th { color: #284b5d; background: #f1f6f8; }
         <label>Horizontal component <select id="pca-x"></select></label>
         <label>Vertical component <select id="pca-y"></select></label>
       </div>
+      <div class="actions">
+        <button id="pca-zoom-in" type="button">Zoom in on upload</button>
+        <button id="pca-zoom-out" type="button">Zoom out</button>
+        <button id="pca-reset" type="button">Reset zoom</button>
+        <button id="pca-fit-all" type="button">Fit all retained points</button>
+      </div>
       <canvas id="pca-map" aria-label="Principal component scores for the library and uploaded spectrum"></canvas>
-      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#bd4d21">◆ Your upload</span> · Hover to identify a point or click to pin its details.</small>
+      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#bd4d21">◆ Your upload</span> · Scroll over the map to zoom at the cursor. Hover to identify a point or click to pin its details.</small>
+      <small id="pca-viewport"></small>
       <p id="pca-point"></p>
       <div class="pca-panels">
         <div>
@@ -1443,6 +1450,7 @@ async function uploadedVnir(files) {
 
 let explorerOpen = false;
 let pcaView;
+let pcaWheelHandler;
 const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', Query: '#bd4d21'};
 
 function pcaInput(catalogue, matrix, query, settings, vnir) {
@@ -1489,7 +1497,7 @@ function pcaInput(catalogue, matrix, query, settings, vnir) {
   if (!projected.every(Number.isFinite)) {
     throw new Error('The query needs continuous coverage across the PCA window, including any MIR smoothing margins. Try the suggested range.');
   }
-  const matching = [];
+  const matching = [], amplitudes = [];
   const data = new Float32Array(records.length * selected.length);
   for (const record of records) {
     if (!vnir && (!record.resolution || record.resolution > resolution || record.spacing > resolution / 2)) continue;
@@ -1497,10 +1505,22 @@ function pcaInput(catalogue, matrix, query, settings, vnir) {
     if (!row.every(Number.isFinite)) continue;
     data.set(row, matching.length * selected.length);
     matching.push(record);
+    amplitudes.push(Math.sqrt(row.reduce((sum, value) => sum + value ** 2, 0) / row.length));
   }
-  if (matching.length < 3) throw new Error('Fewer than three library spectra cover the full PCA window at these settings.');
-  return {data: data.subarray(0, matching.length * selected.length), projected,
-    records: matching, omitted, vnir, wavelengths: selected.map(([w]) => w)};
+  // Exclude extreme overall amplitudes before they can dominate the covariance.
+  const typical = median(amplitudes);
+  const mad = median(amplitudes.map(amplitude => Math.abs(amplitude - typical)));
+  const cutoff = Math.max(3 * typical, typical + 12 * 1.4826 * mad);
+  const retained = [];
+  matching.forEach((record, i) => {
+    if (amplitudes[i] > cutoff) return;
+    data.copyWithin(retained.length * selected.length, i * selected.length, (i + 1) * selected.length);
+    retained.push(record);
+  });
+  if (retained.length < 3) throw new Error('Fewer than three library spectra pass the coverage and outlier checks.');
+  return {data: data.subarray(0, retained.length * selected.length), projected,
+    records: retained, outliers: matching.length - retained.length, omitted, vnir,
+    wavelengths: selected.map(([w]) => w)};
 }
 
 function calculatePca(data, query, count, channels) {
@@ -1608,25 +1628,56 @@ function pcaAxes(id, xRange, yRange, xlabel, ylabel) {
   ctx.fillText(xlabel, (left + right) / 2, height - 9);
   ctx.save(); ctx.translate(15, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
   ctx.fillText(ylabel, 0, 0); ctx.restore();
-  return {ctx, x, y, width, height};
+  return {ctx, x, y, width, height, left, right, top, bottom};
+}
+
+function pcaRange(component, all = false) {
+  const values = Array.from(component.scores).sort((a, b) => a - b);
+  const tail = all ? 0 : Math.floor(values.length * .005);
+  const lo = Math.min(component.query, values[tail]);
+  const hi = Math.max(component.query, values[values.length - 1 - tail]);
+  const pad = (hi - lo || 1) * .045;
+  return [lo - pad, hi + pad];
+}
+
+function setPcaViewport(all = false) {
+  const axes = ['pca-x', 'pca-y'].map(id => pcaView.components[Number(value(id))]);
+  pcaView.fullRanges = axes.map(pc => pcaRange(pc, true));
+  pcaView.ranges = all ? pcaView.fullRanges : axes.map(pc => pcaRange(pc));
+  drawPcaMap();
+}
+
+function zoomPca(factor, anchors) {
+  const ranges = pcaView.ranges;
+  const next = ranges.map(([lo, hi], i) => {
+    const full = pcaView.fullRanges[i];
+    const lower = anchors[i] + (lo - anchors[i]) * factor;
+    const upper = anchors[i] + (hi - anchors[i]) * factor;
+    const span = upper - lower;
+    const fullSpan = full[1] - full[0];
+    return span > fullSpan * 4 || span < fullSpan * .0000001 ? [lo, hi] : [lower, upper];
+  });
+  pcaView.ranges = next;
+  drawPcaMap();
 }
 
 function drawPcaMap() {
-  const {components, records, name} = pcaView;
+  const {components, records, name, ranges} = pcaView;
   const xi = Number(value('pca-x')), yi = Number(value('pca-y'));
   const cx = components[xi], cy = components[yi];
-  const range = ({scores, query}) => {
-    const lo = Math.min(query, ...scores), hi = Math.max(query, ...scores);
-    const pad = (hi - lo || 1) * .045;
-    return [lo - pad, hi + pad];
-  };
   const label = i => 'PC' + (i + 1) + ' (' + components[i].variance.toFixed(1) + '%)';
-  const {ctx, x, y, width, height} = pcaAxes('pca-map', range(cx), range(cy), label(xi), label(yi));
+  const {ctx, x, y, width, height, left, right, top, bottom} = pcaAxes('pca-map', ...ranges, label(xi), label(yi));
   const points = records.map((record, i) => ({
     x: x(cx.scores[i]), y: y(cy.scores[i]), record, sx: cx.scores[i], sy: cy.scores[i],
   }));
+  ctx.save();
+  ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+  const inside = point => point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
+  const visible = points.filter(inside);
+  byId('pca-viewport').textContent = visible.length.toLocaleString() + ' of ' +
+    points.length.toLocaleString() + ' retained reference points in view.';
   ctx.globalAlpha = .45;
-  for (const point of points) {
+  for (const point of visible) {
     ctx.fillStyle = PCA_COLORS[point.record.source] ?? PCA_COLORS.RELAB;
     ctx.fillRect(point.x - 1.4, point.y - 1.4, 2.8, 2.8);
   }
@@ -1637,7 +1688,8 @@ function drawPcaMap() {
   ctx.moveTo(query.x, query.y - 7); ctx.lineTo(query.x + 7, query.y);
   ctx.lineTo(query.x, query.y + 7); ctx.lineTo(query.x - 7, query.y);
   ctx.closePath(); ctx.fill();
-  points.push(query);
+  ctx.restore();
+  if (inside(query)) visible.push(query);
   function inspect(point) {
     const info = byId('pca-point');
     info.replaceChildren();
@@ -1654,17 +1706,33 @@ function drawPcaMap() {
   }
   const canvas = byId('pca-map');
   let pinned = false;
-  function pick(event) {
+  function coordinates(event) {
     const rect = canvas.getBoundingClientRect();
     const px = (event.clientX - rect.left) * width / rect.width;
     const py = (event.clientY - rect.top) * height / rect.height;
+    return [px, py];
+  }
+  function pick(event) {
+    const [px, py] = coordinates(event);
     let nearest, distance = 10 ** 2;
-    for (const point of points) {
+    for (const point of visible) {
       const d = (point.x - px) ** 2 + (point.y - py) ** 2;
       if (d <= distance) { nearest = point; distance = d; }
     }
     return nearest;
   }
+  if (!pcaWheelHandler) {
+    canvas.addEventListener('wheel', event => pcaWheelHandler(event), {passive: false});
+  }
+  pcaWheelHandler = event => {
+    const [px, py] = coordinates(event);
+    if (!inside({x: px, y: py})) return;
+    event.preventDefault();
+    const [xr, yr] = ranges;
+    const anchors = [xr[0] + (px - left) / (right - left) * (xr[1] - xr[0]),
+      yr[1] - (py - top) / (bottom - top) * (yr[1] - yr[0])];
+    zoomPca(event.deltaY < 0 ? .8 : 1.25, anchors);
+  };
   canvas.onpointermove = event => { const point = !pinned && pick(event); if (point) inspect(point); };
   canvas.onclick = event => {
     const point = pick(event);
@@ -1695,11 +1763,13 @@ function renderPca(input, components, name) {
   const range = [Math.min(...input.wavelengths), Math.max(...input.wavelengths)];
   byId('pca-summary').textContent = input.records.length.toLocaleString() + ' reference measurements · ' +
     input.wavelengths.length + ' shared channels · ' + range.map(w => w.toFixed(3)).join('–') + ' µm' +
+    (input.outliers ? ' · ' + input.outliers + ' extreme-amplitude references excluded before PCA' : '') +
     (input.omitted ? ' · ' + input.omitted + ' channels in query gaps excluded from every spectrum' : '');
   for (const id of ['pca-x', 'pca-y', 'pca-loading']) {
     byId(id).replaceChildren(...components.map((pc, i) => new Option('PC' + (i + 1) + ' · ' + pc.variance.toFixed(1) + '%', i)));
   }
   byId('pca-y').value = '1';
+  updatePcaAxisOptions();
   const rest = Math.max(0, 100 - components.reduce((a, pc) => a + pc.variance, 0));
   const entries = [...components.map((pc, i) => ['PC' + (i + 1), pc.variance]), ['Remaining', rest]];
   byId('pca-variance').replaceChildren(...entries.map(([name, variance]) => {
@@ -1709,7 +1779,7 @@ function renderPca(input, components, name) {
     row.append(name, bar, variance.toFixed(2) + '%');
     return row;
   }));
-  drawPcaMap();
+  setPcaViewport();
   drawPcaLoadings();
 }
 
@@ -1941,7 +2011,19 @@ function switchAnalysis(pca) {
 }
 byId('pca-tab').onclick = () => switchAnalysis(true);
 byId('match-tab').onclick = () => switchAnalysis(false);
-byId('pca-x').onchange = byId('pca-y').onchange = drawPcaMap;
+function updatePcaAxisOptions() {
+  for (const [axis, other] of [['pca-x', 'pca-y'], ['pca-y', 'pca-x']]) {
+    for (const option of byId(axis).options) option.disabled = option.value === value(other);
+  }
+}
+byId('pca-x').onchange = byId('pca-y').onchange = () => {
+  updatePcaAxisOptions();
+  setPcaViewport();
+};
+byId('pca-reset').onclick = () => setPcaViewport();
+byId('pca-fit-all').onclick = () => setPcaViewport(true);
+byId('pca-zoom-in').onclick = () => zoomPca(.7, ['pca-x', 'pca-y'].map(id => pcaView.components[Number(value(id))].query));
+byId('pca-zoom-out').onclick = () => zoomPca(1.45, pcaView.ranges.map(([lo, hi]) => (lo + hi) / 2));
 byId('pca-loading').onchange = drawPcaLoadings;
 byId('resolution').addEventListener('change', describeQuery);
 byId('sampling').addEventListener('change', describeQuery);
