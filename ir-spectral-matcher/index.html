@@ -74,6 +74,15 @@ th, td { padding: .65rem .5rem; text-align: left; border-bottom: 1px solid #dfe8
 th { color: #284b5d; background: #f1f6f8; }
 #ranking tr:hover { background: #f5fafb; }
 #score { min-width: 7rem; }
+.analysis-tabs { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+.analysis-tabs [aria-pressed=true] { background: #075662; border-color: #075662; color: white; }
+.pca-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.15rem; }
+.pca-panels h3 { margin-bottom: .35rem; }
+#pca-map { cursor: crosshair; }
+#pca-point { min-height: 1.65rem; }
+#pca-variance { padding: 0; list-style: none; }
+#pca-variance li { display: grid; grid-template-columns: 5rem 1fr 4rem; align-items: center; gap: .55rem; margin-block: .4rem; font-variant-numeric: tabular-nums; }
+#pca-variance progress { width: 100%; accent-color: #087e88; }
 .library-progress { position: relative; height: 2rem; margin-top: .75rem; border-radius: .4rem; overflow: hidden; background: #e7eef1; }
 .library-progress progress { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .loading-spectrum { position: absolute; inset: 0; background: var(--spectrum); clip-path: var(--peaks); }
@@ -94,7 +103,12 @@ th { color: #284b5d; background: #f1f6f8; }
   <p><small>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</small></p>
   </header>
   <p id="library-status" role="status">Reference data load when you start a match.</p>
+  <nav class="analysis-tabs" aria-label="Analysis views">
+    <button id="match-tab" type="button" aria-pressed="true">Spectral matching</button>
+    <button id="pca-tab" type="button" aria-pressed="false">PCA explorer</button>
+  </nav>
   <form id="settings">
+    <p id="pca-help" hidden>Explore the uploaded spectrum alongside every built-in reference covering all usable channels in your selected window. PCA uses mean-centered spectral values and the built-in libraries. The leading six components are estimated numerically. Adjust the wavelength bounds and rerun to explore a different interval.</p>
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
         <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
@@ -106,7 +120,7 @@ th { color: #284b5d; background: #f1f6f8; }
       <label>Start wavelength (µm) <input id="min" type="number" min="0.35" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="0.35" max="20" step="any" value="14" required></label>
       <label id="resolution-control">Comparison resolution (cm⁻¹) <input id="resolution" type="number" min="0.01" max="64" step="any" value="8" required></label>
-      <label>Matching method <select id="method"></select><small id="band-help" hidden>Weights dips more heavily than flat regions. Choose an interval that includes both shoulders of the bands you want to compare.</small></label>
+      <label id="method-control">Matching method <select id="method"></select><small id="band-help" hidden>Weights dips more heavily than flat regions. Choose an interval that includes both shoulders of the bands you want to compare.</small></label>
     </div>
     <div id="query-range" hidden>
       <p><small id="query-suggestion"></small> <button type="button" id="use-query-range">Use suggested range</button></p>
@@ -147,13 +161,14 @@ th { color: #284b5d; background: #f1f6f8; }
         <li>Diviner’s Christiansen-feature channels need a comparison using the measured filter bandpasses.</li>
       </ul>
     </details>
-    <div class="actions"><button type="submit">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
+    <div class="actions"><button type="submit" id="run-analysis">Find matches</button><button id="demo" type="button">Try a quartz spectrum</button></div>
     <div id="library-progress" class="library-progress" hidden>
       <progress id="download-progress" aria-label="Reference library download"></progress>
       <div class="loading-spectrum" aria-hidden="true"></div>
     </div>
     <p id="status" role="status"></p><p id="error" role="alert" hidden></p>
   </form>
+  <div id="matching-panel">
   <section id="results" hidden>
     <h2>Matches</h2>
     <p id="summary"></p>
@@ -190,6 +205,33 @@ th { color: #284b5d; background: #f1f6f8; }
     <p id="legend"></p>
     <table><thead><tr><th scope="col">Reference</th><th scope="col" id="score">Score</th><th scope="col" id="cf-heading" hidden>CF candidate (µm)</th></tr></thead><tbody id="ranking"></tbody></table>
   </section>
+  </div>
+  <div id="pca-panel" hidden>
+    <section id="pca-results" hidden>
+      <h2>PCA map</h2>
+      <p id="pca-summary"></p>
+      <div class="grid">
+        <label>Horizontal component <select id="pca-x"></select></label>
+        <label>Vertical component <select id="pca-y"></select></label>
+      </div>
+      <canvas id="pca-map" aria-label="Principal component scores for the library and uploaded spectrum"></canvas>
+      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#bd4d21">◆ Your upload</span> · Hover to identify a point or click to pin its details.</small>
+      <p id="pca-point"></p>
+      <div class="pca-panels">
+        <div>
+          <h3>Explained variance</h3>
+          <ul id="pca-variance"></ul>
+          <small>Percentage of total reference variance. Remaining combines the components beyond those displayed.</small>
+        </div>
+        <div>
+          <h3>Spectral loadings</h3>
+          <label>Component <select id="pca-loading"></select></label>
+          <canvas id="pca-loadings" aria-label="Principal component loading by wavelength"></canvas>
+          <small>Large absolute loadings indicate wavelengths that contribute strongly to this component. The overall sign can flip without changing the PCA.</small>
+        </div>
+      </div>
+    </section>
+  </div>
 </main>
 <script type="module">
                                                                             
@@ -1399,13 +1441,289 @@ async function uploadedVnir(files) {
 }
 
 
+let explorerOpen = false;
+let pcaView;
+const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', Query: '#bd4d21'};
+
+function pcaInput(catalogue, matrix, query, settings, vnir) {
+  const {grid, records} = catalogue;
+  const {min, max, resolution, queryResolution, sampling} = settings;
+  if (!(min < max && min >= (vnir ? .35 : 2) && max <= (vnir ? 2.5 : 20))) {
+    throw new Error(vnir ? 'Choose a VNIR range within 0.35–2.50 µm.' : 'Choose a MIR range within 2–20 µm.');
+  }
+  if (!vnir && !(queryResolution > 0 && resolution >= queryResolution && resolution <= 64)) {
+    throw new Error('Choose a comparison resolution at least as coarse as the query’s native resolution.');
+  }
+  const channels = [];
+  if (vnir) {
+    vnirWaves.forEach((nm, index) => channels.push([nm / 1000, index]));
+  } else if (sampling === 'mertis') {
+    for (let i = 77; i >= 0; i--) {
+      const wavelength = 7 + 7 * i / 77;
+      channels.push([wavelength, (1e4 / wavelength - grid.start) / grid.step]);
+    }
+  } else {
+    const stride = Math.max(1, Math.round(resolution / (2 * grid.step)));
+    for (let i = 0; i < grid.count; i += stride) channels.push([1e4 / (grid.start + i * grid.step), i]);
+  }
+  let selected = channels.filter(([wave]) => wave >= min - 1e-10 && wave <= max + 1e-10);
+  if (selected.length < 20) throw new Error('PCA needs at least 20 comparison channels.');
+  const kernels = new Map();
+  function sample(row, native) {
+    if (vnir) return selected.map(([, i]) => row[i]);
+    if (!kernels.has(native)) kernels.set(native, gaussianKernel(native, resolution, grid.step));
+    return selected.map(([, i]) => sampleComparison(row, i, kernels.get(native)));
+  }
+  const spacing = median(query.x.slice(1).map((w, i) => w - query.x[i]));
+  if (!vnir && spacing > resolution / 2) throw new Error('The query is too sparsely sampled for this comparison resolution.');
+  if (vnir && query.x.filter(w => 1e4 / w >= min - 1e-8 && 1e4 / w <= max + 1e-8).length < 20) {
+    throw new Error('The VNIR interval needs at least 20 measured query points.');
+  }
+  let projected = sample(vnir ? vnirSamples(query) : resample(query, grid), queryResolution);
+  const omitted = projected.filter(value => !Number.isFinite(value)).length;
+  if (vnir && omitted) {
+    selected = selected.filter((_, i) => Number.isFinite(projected[i]));
+    projected = projected.filter(Number.isFinite);
+    if (selected.length < 20) throw new Error('The query has fewer than 20 usable channels in the PCA window.');
+  }
+  if (!projected.every(Number.isFinite)) {
+    throw new Error('The query needs continuous coverage across the PCA window, including any MIR smoothing margins. Try the suggested range.');
+  }
+  const matching = [];
+  const data = new Float32Array(records.length * selected.length);
+  for (const record of records) {
+    if (!vnir && (!record.resolution || record.resolution > resolution || record.spacing > resolution / 2)) continue;
+    const row = sample(matrix.subarray(record.index * grid.count, (record.index + 1) * grid.count), record.resolution);
+    if (!row.every(Number.isFinite)) continue;
+    data.set(row, matching.length * selected.length);
+    matching.push(record);
+  }
+  if (matching.length < 3) throw new Error('Fewer than three library spectra cover the full PCA window at these settings.');
+  return {data: data.subarray(0, matching.length * selected.length), projected,
+    records: matching, omitted, vnir, wavelengths: selected.map(([w]) => w)};
+}
+
+function calculatePca(data, query, count, channels) {
+  const means = new Float64Array(channels);
+  for (let i = 0; i < data.length; i++) means[i % channels] += data[i] / count;
+  let total = 0;
+  for (let i = 0; i < data.length; i++) {
+    data[i] -= means[i % channels];
+    total += data[i] ** 2;
+  }
+  if (!(total > 0)) throw new Error('The reference spectra have no variance in this interval.');
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+  const vectors = [], components = [];
+  const centered = query.map((value, i) => value - means[i]);
+  let seed = 81449;
+  for (let k = 0; k < Math.min(6, count - 1, channels); k++) {
+    let v = Float64Array.from(means, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296 - .5;
+    });
+    function orthogonalize(w) {
+      for (const previous of vectors) {
+        const overlap = dot(w, previous);
+        for (let j = 0; j < channels; j++) w[j] -= overlap * previous[j];
+      }
+      const norm = Math.sqrt(dot(w, w));
+      if (norm < total * 1e-12 && norm < 1e-9) return false;
+      for (let j = 0; j < channels; j++) w[j] /= norm;
+      return true;
+    }
+    orthogonalize(v);
+    let valid = true;
+    for (let iteration = 0; iteration < 35; iteration++) {
+      const w = new Float64Array(channels);
+      for (let offset = 0; offset < data.length; offset += channels) {
+        let score = 0;
+        for (let j = 0; j < channels; j++) score += data[offset + j] * v[j];
+        for (let j = 0; j < channels; j++) w[j] += score * data[offset + j];
+      }
+      if (!orthogonalize(w)) { valid = false; break; }
+      const converged = Math.abs(dot(v, w)) > 1 - 1e-14;
+      v = w;
+      if (converged) break;
+    }
+    if (!valid) break;
+    vectors.push(v);
+    const scores = new Float64Array(count);
+    let variance = 0;
+    for (let i = 0; i < count; i++) {
+      let score = 0;
+      for (let j = 0; j < channels; j++) score += data[i * channels + j] * v[j];
+      scores[i] = score;
+      variance += score * score;
+    }
+    if (variance / total < 1e-10) break;
+    components.push({loading: v, scores, variance: 100 * variance / total, query: dot(centered, v)});
+  }
+  if (components.length < 2) throw new Error('This interval has fewer than two measurable principal components.');
+  return components.sort((a, b) => b.variance - a.variance);
+}
+
+function fitPca(input) {
+  const url = URL.createObjectURL(new Blob([
+    calculatePca.toString(),
+    ';self.onmessage = ({data}) => { try { self.postMessage({components: calculatePca(...data)}); } catch (e) { self.postMessage({error: e.message}); } };',
+  ], {type: 'text/javascript'}));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(url);
+    const finish = () => { worker.terminate(); URL.revokeObjectURL(url); };
+    worker.onmessage = ({data}) => {
+      finish();
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.components);
+    };
+    worker.onerror = event => { finish(); reject(new Error(event.message || 'PCA worker failed.')); };
+    worker.postMessage([input.data, input.projected, input.records.length, input.wavelengths.length], [input.data.buffer]);
+  });
+}
+
+function pcaAxes(id, xRange, yRange, xlabel, ylabel) {
+  const canvas = byId(id);
+  const width = 760, height = id === 'pca-map' ? 390 : 230;
+  const scale = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  const left = 75, top = 14, right = width - 18, bottom = height - 49;
+  const x = value => left + (right - left) * (value - xRange[0]) / (xRange[1] - xRange[0]);
+  const y = value => bottom - (bottom - top) * (value - yRange[0]) / (yRange[1] - yRange[0]);
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#294554';
+  ctx.strokeStyle = '#dce7ed';
+  for (let i = 0; i <= 4; i++) {
+    const fraction = i / 4;
+    const u = xRange[0] + fraction * (xRange[1] - xRange[0]);
+    const v = yRange[0] + fraction * (yRange[1] - yRange[0]);
+    ctx.beginPath(); ctx.moveTo(left, y(v)); ctx.lineTo(right, y(v)); ctx.stroke();
+    ctx.fillText(Number(u.toPrecision(3)), x(u), bottom + 18);
+    ctx.textAlign = 'right';
+    ctx.fillText(Number(v.toPrecision(3)), left - 7, y(v) + 4);
+    ctx.textAlign = 'center';
+  }
+  ctx.fillText(xlabel, (left + right) / 2, height - 9);
+  ctx.save(); ctx.translate(15, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText(ylabel, 0, 0); ctx.restore();
+  return {ctx, x, y, width, height};
+}
+
+function drawPcaMap() {
+  const {components, records, name} = pcaView;
+  const xi = Number(value('pca-x')), yi = Number(value('pca-y'));
+  const cx = components[xi], cy = components[yi];
+  const range = ({scores, query}) => {
+    const lo = Math.min(query, ...scores), hi = Math.max(query, ...scores);
+    const pad = (hi - lo || 1) * .045;
+    return [lo - pad, hi + pad];
+  };
+  const label = i => 'PC' + (i + 1) + ' (' + components[i].variance.toFixed(1) + '%)';
+  const {ctx, x, y, width, height} = pcaAxes('pca-map', range(cx), range(cy), label(xi), label(yi));
+  const points = records.map((record, i) => ({
+    x: x(cx.scores[i]), y: y(cy.scores[i]), record, sx: cx.scores[i], sy: cy.scores[i],
+  }));
+  ctx.globalAlpha = .45;
+  for (const point of points) {
+    ctx.fillStyle = PCA_COLORS[point.record.source] ?? PCA_COLORS.RELAB;
+    ctx.fillRect(point.x - 1.4, point.y - 1.4, 2.8, 2.8);
+  }
+  ctx.globalAlpha = 1;
+  const query = {x: x(cx.query), y: y(cy.query), sx: cx.query, sy: cy.query};
+  ctx.fillStyle = PCA_COLORS.Query;
+  ctx.beginPath();
+  ctx.moveTo(query.x, query.y - 7); ctx.lineTo(query.x + 7, query.y);
+  ctx.lineTo(query.x, query.y + 7); ctx.lineTo(query.x - 7, query.y);
+  ctx.closePath(); ctx.fill();
+  points.push(query);
+  function inspect(point) {
+    const info = byId('pca-point');
+    info.replaceChildren();
+    const href = point.record && sourceRecordUrl(point.record);
+    if (href) {
+      const link = document.createElement('a');
+      link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.textContent = point.record.name;
+      info.append(link);
+    } else info.append(point.record?.name ?? ('Upload · ' + name));
+    const meta = point.record ? [point.record.source, point.record.grain, geometryLabel(point.record)].filter(Boolean) : [];
+    info.append(' · ' + [...meta, 'PC' + (xi + 1) + ' ' + point.sx.toFixed(4),
+      'PC' + (yi + 1) + ' ' + point.sy.toFixed(4)].join(' · '));
+  }
+  const canvas = byId('pca-map');
+  let pinned = false;
+  function pick(event) {
+    const rect = canvas.getBoundingClientRect();
+    const px = (event.clientX - rect.left) * width / rect.width;
+    const py = (event.clientY - rect.top) * height / rect.height;
+    let nearest, distance = 10 ** 2;
+    for (const point of points) {
+      const d = (point.x - px) ** 2 + (point.y - py) ** 2;
+      if (d <= distance) { nearest = point; distance = d; }
+    }
+    return nearest;
+  }
+  canvas.onpointermove = event => { const point = !pinned && pick(event); if (point) inspect(point); };
+  canvas.onclick = event => {
+    const point = pick(event);
+    pinned = Boolean(point);
+    inspect(point ?? query);
+  };
+  inspect(query);
+}
+
+function drawPcaLoadings() {
+  const {components, wavelengths} = pcaView;
+  const index = Number(value('pca-loading'));
+  const vector = components[index].loading;
+  const bound = Math.max(...vector.map(Math.abs)) || 1;
+  const {ctx, x, y} = pcaAxes('pca-loadings', [Math.min(...wavelengths), Math.max(...wavelengths)],
+    [-bound * 1.06, bound * 1.06], 'Wavelength (µm)', 'PC' + (index + 1) + ' loading');
+  ctx.strokeStyle = '#126f7a'; ctx.lineWidth = 2; ctx.beginPath();
+  wavelengths.forEach((w, i) => {
+    const gap = pcaView.vnir && i > 0 && w - wavelengths[i - 1] > .005001;
+    ctx[i && !gap ? 'lineTo' : 'moveTo'](x(w), y(vector[i]));
+  });
+  ctx.stroke();
+}
+
+function renderPca(input, components, name) {
+  pcaView = {...input, components, name};
+  byId('pca-results').hidden = false;
+  const range = [Math.min(...input.wavelengths), Math.max(...input.wavelengths)];
+  byId('pca-summary').textContent = input.records.length.toLocaleString() + ' reference measurements · ' +
+    input.wavelengths.length + ' shared channels · ' + range.map(w => w.toFixed(3)).join('–') + ' µm' +
+    (input.omitted ? ' · ' + input.omitted + ' channels in query gaps excluded from every spectrum' : '');
+  for (const id of ['pca-x', 'pca-y', 'pca-loading']) {
+    byId(id).replaceChildren(...components.map((pc, i) => new Option('PC' + (i + 1) + ' · ' + pc.variance.toFixed(1) + '%', i)));
+  }
+  byId('pca-y').value = '1';
+  const rest = Math.max(0, 100 - components.reduce((a, pc) => a + pc.variance, 0));
+  const entries = [...components.map((pc, i) => ['PC' + (i + 1), pc.variance]), ['Remaining', rest]];
+  byId('pca-variance').replaceChildren(...entries.map(([name, variance]) => {
+    const row = document.createElement('li');
+    const bar = document.createElement('progress');
+    bar.max = 100; bar.value = variance; bar.setAttribute('aria-label', name + ' explained variance');
+    row.append(name, bar, variance.toFixed(2) + '%');
+    return row;
+  }));
+  drawPcaMap();
+  drawPcaLoadings();
+}
+
 let running = false;
 async function run(demo) {
   if (running || !byId('settings').reportValidity()) return;
   running = true;
+  const pca = explorerOpen && !demo;
+  byId('query').disabled = byId('match-tab').disabled = byId('pca-tab').disabled = true;
+  if (pca) byId('pca-results').hidden = true;
   byId('library-source').disabled = true;
   byId('references').disabled = true;
-  byId('results').hidden = byId('error').hidden = true;
+  if (!pca) byId('results').hidden = true;
+  byId('error').hidden = true;
   showProgress('Reading query…');
   try {
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -1413,8 +1731,8 @@ async function run(demo) {
     const input = byId('query').files[0];
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
     if (!demo && input !== inspectedFile) await describeQuery();
-    const files = Array.from(byId('references').files);
-    const source = value('library-source');
+    const files = pca ? [] : Array.from(byId('references').files);
+    const source = pca ? 'both' : value('library-source');
     const vnirSearch = !demo && Number(value('min')) < 2;
     const needsIris = (demo || (!files.length && !vnirSearch && source !== 'relab')) && !builtInLibraries.has('iris');
     const needsRelab = !files.length && !vnirSearch && source !== 'iris' && !builtInLibraries.has('relab');
@@ -1437,7 +1755,7 @@ async function run(demo) {
     const {library, skipped} = vnir
       ? (files.length ? await uploadedVnir(files) : {library: await loadVnir(), skipped: []})
       : (files.length ? await loadLibrary(files, genericResolution) : {library: await loadBuiltIn(source), skipped: []});
-    setFilterOptions(library[0].records);
+    if (!pca) setFilterOptions(library[0].records);
     if (!files.length) byId('library-status').textContent =
       library[0].records.length.toLocaleString() + ' ' + (vnir ? 'RELAB VNIR' : sourceNames[source]) + ' reflectance measurements ready to search.';
     // The quartz example index is an identity only if the search includes the original IRIS rows.
@@ -1453,6 +1771,15 @@ async function run(demo) {
       sampling: vnir ? 'native' : value('sampling'),
       filters: {...EMPTY_FILTERS, geometry: value('geometry'), grain: value('grain')},
     };
+    if (pca) {
+      showProgress('Preparing shared wavelength channels…');
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const input = pcaInput(catalogue, matrix, query, settings, vnir);
+      showProgress('Calculating principal components…');
+      const components = await fitPca(input);
+      renderPca(input, components, query.name);
+      return;
+    }
     showProgress('Scoring matches…');
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
     const result = vnir ? searchVnir(catalogue, matrix, query, settings) : searchLibrary(catalogue, matrix, query, settings);
@@ -1470,6 +1797,7 @@ async function run(demo) {
     byId('library-progress').hidden = true;
     byId('status').textContent = '';
     running = false;
+    byId('query').disabled = byId('match-tab').disabled = byId('pca-tab').disabled = false;
     byId('references').disabled = false;
     byId('library-source').disabled = !!byId('references').files.length;
   }
@@ -1518,7 +1846,8 @@ byId('use-query-range').addEventListener('click', () => {
 });
 function updateRangeControls() {
   const vnir = Number(value('min')) < 2;
-  for (const id of ['resolution-control', 'sampling-control', 'library-control']) byId(id).hidden = vnir;
+  for (const id of ['resolution-control', 'sampling-control']) byId(id).hidden = vnir;
+  byId('library-control').hidden = vnir || explorerOpen;
 }
 async function describeQuery() {
   const request = ++inspection;
@@ -1593,7 +1922,27 @@ async function describeQuery() {
   if (request === inspection) info.textContent = description;
 }
 
-byId('query').addEventListener('change', describeQuery);
+byId('query').addEventListener('change', () => {
+  byId('pca-results').hidden = true;
+  if (explorerOpen && byId('query').files.length) run(false);
+  else describeQuery();
+});
+function switchAnalysis(pca) {
+  if (pca === explorerOpen || running) return;
+  explorerOpen = pca;
+  byId('pca-tab').setAttribute('aria-pressed', pca);
+  byId('match-tab').setAttribute('aria-pressed', !pca);
+  for (const id of ['matching-panel', 'method-control', 'demo']) byId(id).hidden = pca;
+  for (const id of ['pca-panel', 'pca-help']) byId(id).hidden = !pca;
+  byId('run-analysis').textContent = pca ? 'Run PCA' : 'Find matches';
+  byId('error').hidden = true;
+  updateRangeControls();
+  if (pca && byId('query').files.length) run(false);
+}
+byId('pca-tab').onclick = () => switchAnalysis(true);
+byId('match-tab').onclick = () => switchAnalysis(false);
+byId('pca-x').onchange = byId('pca-y').onchange = drawPcaMap;
+byId('pca-loading').onchange = drawPcaLoadings;
 byId('resolution').addEventListener('change', describeQuery);
 byId('sampling').addEventListener('change', describeQuery);
 byId('min').addEventListener('input', updateRangeControls);
