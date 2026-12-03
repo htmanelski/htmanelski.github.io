@@ -4,28 +4,73 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IR Spectral Matcher</title>
 <style>
-body { margin: 0; color: #182736; background: #f5f7f8; font: 16px/1.5 system-ui, sans-serif; }
-main { max-width: 68rem; margin: auto; padding: 1.5rem; }
-h1 { margin-bottom: .25rem; }
-a { color: #195c7c; }
-form, section { background: white; border: 1px solid #d0dbe1; border-radius: .75rem; padding: 1rem; margin-top: 1rem; }
-.grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+:root {
+  --ink: #182736;
+  --muted: #435c6b;
+  --line: #cbd9df;
+  --spectrum: linear-gradient(90deg, #498fd4, #20b3b0 40%, #d67298 74%, #e8a05b);
+  --peaks: polygon(0 76%, 9% 74%, 18% 63%, 25% 72%, 34% 50%, 40% 14%, 44% 69%, 52% 62%, 59% 29%, 63% 67%, 72% 55%, 78% 39%, 83% 66%, 92% 61%, 100% 68%, 100% 100%, 0 100%);
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: #edf2f4; font: 1rem/1.55 "Aptos", "Segoe UI", system-ui, sans-serif; }
+main { max-width: 75rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+a { color: #155878; text-underline-offset: .2em; }
+.home-link { display: inline-block; margin-bottom: .85rem; font-size: .9rem; font-weight: 650; }
+.masthead {
+  position: relative; overflow: hidden; isolation: isolate;
+  padding: clamp(1.35rem, 4vw, 3rem);
+  border-radius: 1.25rem;
+  color: #f3f9ff;
+  background: radial-gradient(ellipse at 92% 95%, #214963, transparent 62%), #142b3c;
+  box-shadow: 0 12px 30px #172f431e;
+}
+.masthead::after {
+  content: ''; position: absolute; z-index: -1; inset: auto -2% 0 auto; width: min(45%, 29rem); height: 75%;
+  background: var(--spectrum); clip-path: var(--peaks); opacity: .14;
+}
+.identity { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
+.spectrum-mark {
+  width: 3.15rem; height: 3.15rem; display: grid; align-items: end; padding: .55rem;
+  border: 1px solid #7695a6; border-radius: .85rem; background: #102434;
+}
+.spectrum-mark::before { content: ''; height: 100%; background: var(--spectrum); clip-path: var(--peaks); }
+h1 { margin: 0; font-size: clamp(2.1rem, 5vw, 3.55rem); font-weight: 750; line-height: 1.06; letter-spacing: -.052em; }
+h2 { margin: 0; letter-spacing: -.025em; }
+.masthead p { margin: .95rem 0 0; max-width: 43rem; color: #dceaf2; }
+.masthead a { color: #a7e7ec; }
+.masthead small { color: #c1d4df; }
+#library-status { color: var(--muted); font-size: .9rem; margin: 1.1rem 0 .45rem; }
+form, section { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 2.6vw, 1.8rem); margin-top: .75rem; box-shadow: 0 8px 26px #162c3c0d; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 [hidden] { display: none !important; }
-label { display: grid; gap: .2rem; align-content: start; }
-input, select, button { font: inherit; color: inherit; border: 1px solid #859aa7; border-radius: .3rem; padding: .35rem .5rem; min-width: 0; }
-button { cursor: pointer; }
-.actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
-button[type=submit] { color: white; background: #195c7c; }
-small { color: #455967; }
-details { margin: .9rem 0; }
-summary { cursor: pointer; margin-bottom: .55rem; }
+label { display: grid; gap: .3rem; align-content: start; font-size: .94rem; font-weight: 650; }
+input, select, button { font: inherit; color: inherit; border: 1px solid #9aadb7; border-radius: .5rem; padding: .48rem .65rem; min-width: 0; background: #fff; }
+input[type=number] { font-family: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+input[type=file] { background: #f4f8fa; }
+input[type=file]::file-selector-button { font: inherit; color: #194658; background: #e2eff1; border: 0; border-radius: .3rem; margin-right: .55rem; padding: .3rem .5rem; cursor: pointer; }
+button { cursor: pointer; font-weight: 650; }
+button:hover:not(:disabled) { background: #edf6f7; border-color: #537785; }
+button:disabled { opacity: .62; cursor: wait; }
+:focus-visible { outline: 3px solid #158486; outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
+button[type=submit] { color: white; border-color: #075662; background: #075662; padding-inline: 1.1rem; }
+button[type=submit]:hover:not(:disabled) { color: white; background: #11475e; }
+small { color: var(--muted); font-size: .86rem; font-weight: 400; }
+details { margin: .85rem 0; }
+form > details, #plot-options { border-top: 1px solid #e0e9ed; padding-top: .6rem; }
+summary { cursor: pointer; margin-bottom: .55rem; font-weight: 650; color: #245169; }
 .check { display: flex; align-items: center; }
-canvas { width: 100%; height: auto; }
+canvas { display: block; width: 100%; height: auto; }
+#band-plot-control { width: fit-content; max-width: 100%; margin-bottom: .65rem; }
+#legend { font-size: .9rem; color: var(--muted); }
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; overflow-wrap: anywhere; }
+th, td { padding: .65rem .5rem; text-align: left; border-bottom: 1px solid #dfe8ec; overflow-wrap: anywhere; }
+th { color: #284b5d; background: #f1f6f8; }
+#ranking tr:hover { background: #f5fafb; }
+#score { min-width: 7rem; }
 .library-progress { position: relative; height: 2rem; margin-top: .75rem; border-radius: .4rem; overflow: hidden; background: #e7eef1; }
 .library-progress progress { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-.loading-spectrum { position: absolute; inset: 0; background: linear-gradient(90deg, #29669d, #087e88 40%, #a34a55 75%, #a95625); clip-path: polygon(0 76%, 9% 74%, 18% 63%, 25% 72%, 34% 50%, 40% 14%, 44% 69%, 52% 62%, 59% 29%, 63% 67%, 72% 55%, 78% 39%, 83% 66%, 92% 61%, 100% 68%, 100% 100%, 0 100%); }
+.loading-spectrum { position: absolute; inset: 0; background: var(--spectrum); clip-path: var(--peaks); }
 .loading-spectrum::after { content: ''; position: absolute; inset: 0; background: #e7eef1bb; transform: translateX(var(--loaded, 0%)); transition: transform .2s ease-out; }
 .library-progress:has(progress:indeterminate) .loading-spectrum::after { animation: spectral-scan 1.4s ease-in-out infinite alternate; }
 @keyframes spectral-scan { from { transform: translateX(10%); } to { transform: translateX(85%); } }
@@ -33,10 +78,15 @@ th, td { padding: .45rem; text-align: left; border-bottom: 1px solid #d0dbe1; ov
 #error { color: #8b2525; }
 </style>
 <main>
-  <a href="/">Henry Manelski</a>
-  <h1>IR Spectral Matcher</h1>
+  <a class="home-link" href="/">Henry Manelski</a>
+  <header class="masthead">
+    <div class="identity">
+      <span class="spectrum-mark" aria-hidden="true"></span>
+      <h1>IR Spectral Matcher</h1>
+    </div>
   <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
-  <p>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</p>
+  <p><small>RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</small></p>
+  </header>
   <p id="library-status" role="status">Reference data load when you start a match.</p>
   <form id="settings">
     <div class="grid">
