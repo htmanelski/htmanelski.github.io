@@ -1919,6 +1919,12 @@ function updateRangeControls() {
   for (const id of ['resolution-control', 'sampling-control']) byId(id).hidden = vnir;
   byId('library-control').hidden = vnir || explorerOpen;
 }
+function prefersVnir(min, max) {
+  const vnirSpan = Math.min(2.5, max) - Math.max(.35, min);
+  const mirSpan = Math.min(20, max) - Math.max(2, min);
+  return min <= 1.999 && vnirSpan >= .095 && vnirSpan >= mirSpan;
+}
+
 async function describeQuery() {
   const request = ++inspection;
   const file = byId('query').files[0];
@@ -1944,15 +1950,16 @@ async function describeQuery() {
     const min = 1e4 / spectrum.x.at(-1);
     const max = 1e4 / spectrum.x[0];
     if (request === inspection && inspectedFile !== file) {
+      const previousVnirRange = autoVnirRange;
       autoVnirRange = undefined;
       const vnirMin = Math.max(.35, min);
       const vnirMax = Math.min(2.5, max);
-      if (min < 2 && vnirMax - vnirMin >= .095) {
+      if (prefersVnir(min, max)) {
         autoVnirRange = defaultVnirRange(spectrum, vnirMin, vnirMax);
         byId('min').value = Math.ceil((autoVnirRange.min - 1e-9) * 1000) / 1000;
         byId('max').value = Math.floor((autoVnirRange.max + 1e-9) * 1000) / 1000;
         byId('library-status').textContent = 'RELAB VNIR library selected by wavelength.';
-      } else if (Number(value('min')) < 2) {
+      } else if (previousVnirRange || Number(value('min')) < 2) {
         byId('min').value = 7;
         byId('max').value = 14;
         refreshLibrarySelection();
