@@ -135,8 +135,8 @@ th { color: #284b5d; background: #f1f6f8; }
       <label>Grain size <select id="grain"><option value="all">Any grain size</option></select></label>
       <label id="sampling-control">Wavelength sampling <select id="sampling">
         <option value="native">Standard comparison grid</option>
-        <option value="mertis">Approximate MERTIS TIS · 78 channels, 7–14 µm</option>
-      </select><small>The MERTIS option uses evenly spaced wavelengths for ranking and plotting. It does not apply measured instrument response functions.</small></label>
+        <option value="mertis">MERTIS TIS flyby grid · 40 approximate channels</option>
+      </select><small>Uses approximate flyby channel centers (7.0875–13.9125 µm) for matching, plots, and PCA. Gaussian smoothing follows the comparison resolution above.</small></label>
       </div>
     </details>
     <details id="import-settings">
@@ -260,6 +260,15 @@ th { color: #284b5d; background: #f1f6f8; }
 export const METHOD_NAMES                       = {absolute:'Absolute RMSE',shape:'Shape · scale + offset',slope:'Shape · scale + offset + slope',sam:'Spectral angle (SAM)',correlation:'Correlation distance', bands:'Band shape · continuum removed'};
 export const EMPTY_FILTERS         = {search:'',grain:'all',instrument:'all',setup:'all',incidence:'all',emergence:'all',phase:'all',material:'all'};
 export const DEFAULT_SETTINGS          = {method:'shape',min:7,max:14,excludeRanges:'',resolution:8,queryResolution:4,top:10,distinct:true,excludeExact:true,excludeSample:false,filters:EMPTY_FILTERS};
+
+// Approximate centers from the flyby mean-emissivity CSV, ordered by increasing wavenumber.
+const MERTIS_FLYBY_WAVELENGTHS_UM = [
+  13.9125, 13.7375, 13.5625, 13.3875, 13.2125, 13.0375, 12.8625, 12.6875,
+  12.5125, 12.3375, 12.1625, 11.9875, 11.8125, 11.6375, 11.4625, 11.2875,
+  11.1125, 10.9375, 10.7625, 10.5875, 10.4125, 10.2375, 10.0625, 9.8875,
+  9.7125, 9.5375, 9.3625, 9.1875, 9.0125, 8.8375, 8.6625, 8.4875,
+  8.3125, 8.1375, 7.9625, 7.7875, 7.6125, 7.4375, 7.2625, 7.0875,
+];
 
 const numericToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const readNumber = value => numericToken.test(value) ? Number(value.replace(/[dD]/, 'e')) : NaN;
@@ -619,8 +628,7 @@ export function searchLibrary(catalogue          ,matrix             ,query     
     !excludes.some(([a, b]) => wave >= a && wave <= b);
   const indices           = [];
   if (settings.sampling === 'mertis') {
-    for (let channel = 77; channel >= 0; channel--) {
-      const wave = 7 + 7 * channel / 77;
+    for (const wave of MERTIS_FLYBY_WAVELENGTHS_UM) {
       if (!included(wave)) continue;
       const index = (10000 / wave - grid.start) / grid.step;
       if (index >= 0 && index <= grid.count - 1) indices.push(index);
@@ -1229,7 +1237,7 @@ function render(result, catalogue, matrix, query, skipped) {
   byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
   byId('summary').textContent = [
     result.queryName + ' · ' + (query.proxy ? 'Reflectance proxy' : query.quantity === 'emissivity' ? 'Emissivity' : 'Reflectance') + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
-    result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS channels compared.' : '',
+    result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS flyby channels compared.' : '',
     ...result.warnings,
     ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
   ].filter(Boolean).join(' ');
@@ -1493,8 +1501,7 @@ function pcaInput(catalogue, matrix, query, settings, vnir) {
   if (vnir) {
     vnirWaves.forEach((nm, index) => channels.push([nm / 1000, index]));
   } else if (sampling === 'mertis') {
-    for (let i = 77; i >= 0; i--) {
-      const wavelength = 7 + 7 * i / 77;
+    for (const wavelength of MERTIS_FLYBY_WAVELENGTHS_UM) {
       channels.push([wavelength, (1e4 / wavelength - grid.start) / grid.step]);
     }
   } else {
@@ -1925,7 +1932,7 @@ function suggestMirRange(spectrum, native, target, sampling) {
   const kernel = gaussianKernel(native, target, grid.step);
   const stride = Math.max(1, Math.round(target / (2 * grid.step)));
   const wavelengths = sampling === 'mertis'
-    ? Array.from({length: 78}, (_, i) => 7 + 7 * (77 - i) / 77)
+    ? MERTIS_FLYBY_WAVELENGTHS_UM
     : Array.from({length: Math.ceil(grid.count / stride)}, (_, i) => 1e4 / (grid.start + i * stride * grid.step));
   let start = 0, bestStart = 0, bestEnd = -1;
   for (let i = 0; i < wavelengths.length; i++) {
