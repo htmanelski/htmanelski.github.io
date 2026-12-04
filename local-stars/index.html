@@ -18,13 +18,14 @@
 <canvas tabindex="0" aria-label="3D map. Arrow keys rotate. Plus and minus zoom. Search to select a star."></canvas>
 <div class="toolbar">
 <div class="search"><input id="search" type="search" placeholder="Find a star or planet" aria-label="Find a star or planet" autocomplete="off"><div id="results"></div></div>
+<select id="radius" aria-label="Distance from the Sun"><option value="5">Within 5 pc</option><option value="10" selected>Within 10 pc</option></select>
 <select id="filter" aria-label="Filter stars"><option value="all">All objects</option><option value="planets">Planet hosts</option><option value="dwarfs">Brown dwarfs</option></select>
-<button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="reset">Reset view</button>
+<button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="top">Top view</button><button id="reset">Reset view</button>
 </div>
-<div class="legend"><span>Drag to rotate · scroll to zoom · click a star</span><span>◆ Confirmed planet host</span></div>
+<div class="legend"><span>Drag to rotate · scroll to zoom · click a star</span><span>◆ Confirmed planet host · dashed line shows height</span></div>
 </section>
 <aside aria-label="Selected object"><div id="details" aria-live="polite"></div>
-<details class="sources"><summary>Data and map notes</summary><p class="hint">Positions use catalog right ascension, declination and parallax at the published epochs. The grid lies in the equatorial plane with 2 pc spacing. Point colors approximate spectral class. Close companions may overlap.</p><p><a href="https://gruze.org/10pc/">10 parsec sample, version 2</a><br><a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> · snapshot 2026-12-04<br><a href="https://simbad.cds.unistra.fr/simbad/">SIMBAD</a> · <a href="https://aladin.cds.unistra.fr/">Aladin</a></p></details>
+<details class="sources"><summary>Data and map notes</summary><p class="hint">Positions use catalog right ascension, declination and parallax at the published epochs. The rings lie in the celestial equatorial plane. The dashed line marks the selected object’s height above or below that plane. Ring labels measure distance in the plane. The distance filter uses the full 3D distance from the Sun. Close companions may overlap.</p><p><a href="https://gruze.org/10pc/">10 parsec sample, version 2</a><br><a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> · snapshot 2026-12-04<br><a href="https://simbad.cds.unistra.fr/simbad/">SIMBAD</a> · <a href="https://aladin.cds.unistra.fr/">Aladin</a></p></details>
 </aside>
 </main>
 <script id="catalog" type="application/json">
@@ -37,6 +38,7 @@ const canvas = $('canvas');
 const ctx = canvas.getContext('2d');
 const search = $('#search');
 const filter = $('#filter');
+const radius = $('#radius');
 const results = $('#results');
 let selected = stars[0], center = stars[0], yaw = -.53, pitch = .68, zoom = 1;
 let width, height, hits = [], frame, pointer;
@@ -45,30 +47,57 @@ function schedule() {
   if (!frame) frame = requestAnimationFrame(() => { frame = null; draw(); });
 }
 function draw() {
-  const scale = Math.min(width, height) * .039 * zoom;
+  const limit = Number(radius.value);
+  const scale = Math.min(width, height) * .39 / limit * zoom;
+  const cameraDistance = 3.2 * limit;
   const cosY = Math.cos(yaw), sinY = Math.sin(yaw), cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   function project([x,y,z]) {
     x -= center.xyz[0]; y -= center.xyz[1]; z -= center.xyz[2];
     const u = x*cosY - y*sinY, v = x*sinY + y*cosY;
     const depth = v*cosP + z*sinP;
-    return {x:width/2 + u*scale,y:height/2 - (z*cosP-v*sinP)*scale,depth};
+    const perspective = cameraDistance / (cameraDistance - depth);
+    return {x:width/2 + u*scale*perspective,y:height/2 - (z*cosP-v*sinP)*scale*perspective,depth,perspective};
+  }
+  function line(a,b) {
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
   }
   ctx.clearRect(0,0,width,height);
-  ctx.strokeStyle = '#283b55';
+  ctx.strokeStyle = '#344762';
   ctx.lineWidth = 1;
-  for (let i=-10;i<=10;i+=2) {
-    for (const [a,b] of [[[i,-10,0],[i,10,0]],[[-10,i,0],[10,i,0]]]) {
-      const l = project(a), r = project(b);
-      ctx.beginPath(); ctx.moveTo(l.x,l.y); ctx.lineTo(r.x,r.y); ctx.stroke();
+  ctx.font = '12px system-ui';
+  ctx.fillStyle = '#a6b5cd';
+  for (const r of limit === 5 ? [1,2,3,4,5] : [2,4,6,8,10]) {
+    ctx.beginPath();
+    for (let i=0;i<96;i++) {
+      const t = i*Math.PI/48;
+      const point = project([r*Math.cos(t),r*Math.sin(t),0]);
+      if (i===0) ctx.moveTo(point.x,point.y); else ctx.lineTo(point.x,point.y);
     }
+    ctx.closePath(); ctx.stroke();
+    const label = project([r*cosY,-r*sinY,0]);
+    ctx.fillText(r+' pc',label.x+4,label.y+14);
   }
-  const visible = stars.filter(s => s===selected || filter.value==='all' || (filter.value==='planets' ? s.p.length : s.kind.startsWith('BD')));
+  line(project([-limit*cosY,limit*sinY,0]),project([limit*cosY,-limit*sinY,0]));
+  line(project([-limit*sinY,-limit*cosY,0]),project([limit*sinY,limit*cosY,0]));
+  const [x,y,z] = selected.xyz;
+  if (z !== 0) {
+    const foot = project([x,y,0]);
+    ctx.strokeStyle = '#94dfdb';
+    ctx.setLineDash([4,4]);
+    line(foot,project(selected.xyz));
+    ctx.setLineDash([]);
+    ctx.strokeRect(foot.x-3,foot.y-3,6,6);
+  }
+  const visible = stars.filter(s => s.d<=limit && (s===selected || filter.value==='all' || (filter.value==='planets' ? s.p.length : s.kind.startsWith('BD'))));
   hits = visible.map(s => ({s,...project(s.xyz)})).filter(p => p.x>=0 && p.x<=width && p.y>=0 && p.y<=height).sort((a,b)=>a.depth-b.depth);
   for (const p of hits) {
     const {s,x,y} = p;
     const color = colors[s.sp?.[0]] || '#b2c3dd';
     ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x,y,s===selected || s.d===0 ? 5 : s.p.length ? 3.3 : 1.8,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha = s===selected || s.d===0 ? 1 : Math.max(.4,Math.min(1,.76+p.depth/(4*limit)));
+    const size = s===selected || s.d===0 ? 5 : (s.p.length ? 3.3 : 2) * p.perspective;
+    ctx.beginPath(); ctx.arc(x,y,size,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
     if (s.p.length || s===selected) {
       ctx.strokeStyle = s===selected ? '#fff' : '#94dfdb';
       const r = s===selected ? 10 : 6;
@@ -87,9 +116,7 @@ function draw() {
     ctx.lineWidth=4; ctx.strokeStyle='#090e18'; ctx.strokeText(s.name,left,y+4);
     ctx.fillStyle=s===selected?'#fff':'#c6d5ee'; ctx.fillText(s.name,left,y+4);
   }
-  const bar = scale * (zoom>4 ? .5 : zoom>2 ? 1 : 2);
-  ctx.strokeStyle='#a6b5cd'; ctx.beginPath(); ctx.moveTo(16, height-50); ctx.lineTo(16+bar,height-50); ctx.stroke();
-  ctx.fillStyle='#a6b5cd'; ctx.fillText((bar/scale).toLocaleString()+' pc',16,height-56);
+
 }
 const fmt = n => Number(n).toLocaleString(undefined,{maximumSignificantDigits:4});
 function node(tag, value, parent, cls) {
@@ -103,14 +130,19 @@ function link(text, url, parent) {
   const a=node('a',text,parent); a.href=url; a.target='_blank'; a.rel='noopener';
 }
 const ads = code => 'https://ui.adsabs.harvard.edu/abs/'+encodeURIComponent(code)+'/abstract';
+function updateCount() {
+  const limit=Number(radius.value);
+  $('#count').textContent=stars.filter(s=>s.d<=limit).length+' objects within '+limit+' pc · '+(limit*3.26156).toFixed(1)+' light-years';
+}
 function select(s, focus=false) {
+  if (s.d>Number(radius.value)) { radius.value='10'; updateCount(); }
   selected=s;
   if (focus) { center=s; zoom=Math.max(zoom,1.8); }
   const box=$('#details'); box.replaceChildren();
   node('h2',s.name,box);
   if (s.alias) node('p',s.alias,box,'hint');
   const facts=node('dl','',box);
-  for (const [label,value] of [['Distance',fmt(s.d*3.26156)+' ly'],['Spectral type',s.sp||'Unavailable'],['Effective temperature',s.teff ? fmt(s.teff)+' K' : 'Unavailable'],['System',s.system]]) {
+  for (const [label,value] of [['Distance',fmt(s.d*3.26156)+' ly'],['Height from plane',fmt(s.xyz[2])+' pc'],['Spectral type',s.sp||'Unavailable'],['Effective temperature',s.teff ? fmt(s.teff)+' K' : 'Unavailable'],['System',s.system]]) {
     node('dt',label,facts); node('dd',value,facts);
   }
   if (s.teff && s.d) node('p','Host-star temperature from NASA Exoplanet Archive.',box,'hint');
@@ -154,7 +186,7 @@ function updateSearch() {
   if (!q) return;
   const found=stars.filter(s=>[s.name,s.alias,s.system,...s.p.map(p=>p.name)].join(' ').toLowerCase().includes(q)).slice(0,8);
   if (!found.length) node('p','No matches',results,'hint');
-  for (const s of found) node('button',s.name+' · '+fmt(s.d*3.26156)+' ly',results).onclick=()=>{
+  for (const s of found) node('button',s.name+' · '+fmt(s.d*3.26156)+' ly'+(s.d>Number(radius.value)?' · show in 10 pc':''),results).onclick=()=>{
     search.value=s.name; results.replaceChildren(); select(s,true); canvas.focus();
   };
 }
@@ -166,7 +198,15 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))resu
 filter.onchange=schedule;
 $('#in').onclick=()=>changeZoom(1.25);
 $('#out').onclick=()=>changeZoom(.8);
-$('#reset').onclick=()=>{center=stars[0];yaw=-.53;pitch=.68;zoom=1;schedule();};
+function resetView(pitchAngle=.68) { center=stars[0];yaw=-.53;pitch=pitchAngle;zoom=1;schedule(); }
+$('#reset').onclick=()=>resetView();
+$('#top').onclick=()=>resetView(Math.PI/2);
+radius.onchange=()=>{
+  if (selected.d>Number(radius.value)) select(stars[0]);
+  results.replaceChildren();
+  updateCount();
+  resetView();
+};
 canvas.addEventListener('wheel',e=>{e.preventDefault();changeZoom(e.deltaY<0?1.12:1/1.12);},{passive:false});
 canvas.addEventListener('pointerdown',e=>{pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};canvas.setPointerCapture(e.pointerId);});
 canvas.addEventListener('pointermove',e=>{
@@ -198,7 +238,7 @@ new ResizeObserver(()=>{
   canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
   ctx.setTransform(dpr,0,0,dpr,0,0);schedule();
 }).observe(canvas);
-$('#count').textContent=stars.length+' objects within 10 pc · 32.6 light-years';
+updateCount();
 select(stars[0]);
 </script>
 </body>
