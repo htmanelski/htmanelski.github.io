@@ -111,7 +111,9 @@ th { color: #284b5d; background: #f1f6f8; }
     <p id="pca-help" hidden>Explore the uploaded spectrum alongside every built-in reference covering all usable channels in your selected window. PCA uses mean-centered spectral values and the built-in libraries. The leading six components are estimated numerically. Adjust the wavelength bounds and rerun to explore a different interval.</p>
     <div class="grid">
       <label>Query spectrum <input id="query" type="file">
-        <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
+        <small id="query-info" role="status">IRIS, MUTED CSV, text tables, or uncompressed JCAMP-DX.</small></label>
+      <label id="muted-control" hidden>MUTED spectrum <select id="muted-spectrum"></select>
+        <small>Each mean weights the spectra on its wavelength grid equally.</small></label>
       <label id="library-control">Reference library <select id="library-source">
         <option value="both" selected>All available libraries</option>
         <option value="iris">IRIS only</option>
@@ -158,6 +160,7 @@ th { color: #284b5d; background: #f1f6f8; }
       <summary>Lab and mission exports</summary>
       <ul>
         <li>Lab FTIR, RELAB, ECOSTRESS and TES tables: use a coordinate and reflectance or emissivity column. In Bruker OPUS, export the spectrum as ASCII or uncompressed JCAMP-DX.</li>
+        <li>MUTED MERTIS emissivity CSV: choose an individual spectrum or a mean. Comparisons use the exported channel centers.</li>
         <li>MERTIS FITS and PDS mission products such as OTES: extract one calibrated spectrum using the product’s spectral axis, then export columns such as <code>wavenumber_cm-1,emissivity</code>. Use the instrument resolution and select an interval the spectrum covers.</li>
         <li>Diviner’s Christiansen-feature channels need a comparison using the measured filter bandpasses.</li>
       </ul>
@@ -614,10 +617,19 @@ export function fitSpectrum(q         ,s         ,x         ,method       ){
   return {score,rmse,scale,offset,slope,fitted};
 }
 
+function mutedComparisonChannels(query, grid, included) {
+  return query.x.flatMap((wavenumber, i) => {
+    const index = (wavenumber - grid.start) / grid.step;
+    return included(1e4 / wavenumber) && Number.isFinite(query.y[i]) && index >= 0 && index <= grid.count - 1
+      ? [{index, wavenumber, signal: query.y[i]}] : [];
+  });
+}
+
 export function searchLibrary(catalogue          ,matrix             ,query         ,settings         )              {
   const started=performance.now();const {grid,records}=catalogue;
   if(!(settings.min>=2 && settings.max<=20 && settings.min<settings.max))throw new Error('Choose an increasing wavelength interval within 2–20 µm.');
-  if(!(settings.queryResolution>0 && settings.resolution>=settings.queryResolution && settings.resolution<=64))throw new Error('Comparison resolution must be at least the input resolution and no larger than 64 cm⁻¹.');
+  if(!(settings.resolution>0 && settings.resolution<=64 &&
+    (query.muted || (settings.queryResolution>0 && settings.resolution>=settings.queryResolution))))throw new Error('Comparison resolution must be at least the input resolution and no larger than 64 cm⁻¹.');
   if(!(settings.top>=1 && settings.top<=50))throw new Error('Choose between 1 and 50 matches.');
   if(matrix.length!==records.length*grid.count)throw new Error('The library data and catalogue do not agree. Reload the library.');
   const warnings=[...query.notes];
@@ -626,8 +638,13 @@ export function searchLibrary(catalogue          ,matrix             ,query     
   const stride=Math.max(1,Math.round(settings.resolution/(2*grid.step)));
   const included = (wave        ) => wave >= settings.min && wave <= settings.max &&
     !excludes.some(([a, b]) => wave >= a && wave <= b);
-  const indices           = [];
-  if (settings.sampling === 'mertis') {
+  const indices = [];
+  const mutedChannels = query.muted ? mutedComparisonChannels(query, grid, wave =>
+    wave >= settings.min - 1e-10 && wave <= settings.max + 1e-10 &&
+    !excludes.some(([a, b]) => wave >= a - 1e-10 && wave <= b + 1e-10)) : undefined;
+  if (mutedChannels) {
+    for (const {index} of mutedChannels) indices.push(index);
+  } else if (settings.sampling === 'mertis') {
     for (const wave of MERTIS_FLYBY_WAVELENGTHS_UM) {
       if (!included(wave)) continue;
       const index = (10000 / wave - grid.start) / grid.step;
@@ -639,18 +656,21 @@ export function searchLibrary(catalogue          ,matrix             ,query     
     }
   }
   if(indices.length<20)throw new Error('This interval leaves fewer than 20 comparison points. Widen the interval or reduce masking.');
-  const source=resample(query,grid);const qKernel=gaussianKernel(settings.queryResolution,settings.resolution,grid.step);
-  const q=indices.map(i=>sampleComparison(source,i,qKernel));
+  const source = mutedChannels ? undefined : resample(query, grid);
+  const qKernel = mutedChannels ? undefined : gaussianKernel(settings.queryResolution, settings.resolution, grid.step);
+  const q = mutedChannels ? mutedChannels.map(channel => channel.signal) :
+    indices.map(i => sampleComparison(source, i, qKernel));
   if(q.some(v=>!Number.isFinite(v)))throw new Error('The input does not cover the entire selected interval (including smoothing margins), or contains a gap. Narrow the range or mask the gap.');
-  const x=indices.map(i=>grid.start+i*grid.step);
+  const x = mutedChannels ? mutedChannels.map(channel => channel.wavenumber) : indices.map(i => grid.start + i * grid.step);
   const qm=q.reduce((a,b)=>a+b,0)/q.length;
   const qStd=Math.sqrt(q.reduce((a,b)=>a+(b-qm)**2,0)/q.length);
   if(qStd<1e-7 && settings.method!=='absolute')throw new Error('The input is effectively featureless over this interval. Shape matching would not be meaningful.');
   if(qStd<.001)warnings.push('Low spectral contrast: small differences or noise may change the ranking.');
-  if(!query.resolution)warnings.push(`Input resolution is user-specified (${settings.queryResolution} cm⁻¹); verify this against the measurement.`);
+  if(query.muted)warnings.push('MUTED channel values compared as exported. Gaussian comparison smoothing applies to the references.');
+  else if(!query.resolution)warnings.push(`Input resolution is user-specified (${settings.queryResolution} cm⁻¹); verify this against the measurement.`);
   else if(query.resolution!==settings.queryResolution)warnings.push(`The input resolution overrides its ${query.resolution} cm⁻¹ header value. Verify the override.`);
   const measuredSpacing=median(query.x.slice(1).map((v,i)=>v-query.x[i]));
-  if(measuredSpacing>settings.resolution/2)throw new Error(`The input is too sparsely sampled for this comparison resolution. Use at least ${Math.ceil(measuredSpacing*2)} cm⁻¹.`);
+  if(!query.muted && measuredSpacing>settings.resolution/2)throw new Error(`The input is too sparsely sampled for this comparison resolution. Use at least ${Math.ceil(measuredSpacing*2)} cm⁻¹.`);
   const matches        =[];let eligible=0,compared=0,excludedCoverage=0,excludedResolution=0,excludedIdentity=0;
   const kernels=new Map                 ();
   for(const r of records){
@@ -750,12 +770,69 @@ async function loadLibrary(files, nativeResolution) {
   return {library: libraryFromSpectra(spectra, nativeResolution), skipped};
 }
 
+function parseMutedExport(text) {
+  const csvCells = line => Array.from(line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g),
+    match => match[1] == null ? match[2].trim() : match[1].replace(/""/g, '"'));
+  const [first, ...lines] = text.trim().split(/\r?\n/);
+  const headers = csvCells(first);
+  const pixel = headers.indexOf('pixel'), frame = headers.indexOf('frame'), label = headers.indexOf('label');
+  if (pixel < 0 || frame < 0 || !headers.includes('geometry_wkt')) return null;
+  const grids = [];
+  let previousWave, channels;
+  headers.forEach((head, column) => {
+    const wave = readNumber(head);
+    if (wave < 6 || wave > 15 || !Number.isFinite(wave)) {
+      previousWave = undefined;
+      return;
+    }
+    if (previousWave === undefined || wave >= previousWave) {
+      channels = [];
+      grids.push(channels);
+    }
+    channels.push({column, wavenumber: 1e4 / wave});
+    previousWave = wave;
+  });
+  const groups = grids.filter(channels => channels.length >= 20).map(channels => ({channels, rows: []}));
+  lines.forEach((line, index) => {
+    if (!line.trim()) return;
+    const cells = csvCells(line);
+    for (const {channels, rows} of groups) {
+      const y = channels.map(({column}) => readNumber(cells[column] ?? ''));
+      if (y.filter(Number.isFinite).length < 20) continue;
+      const title = [cells[label], 'Frame ' + cells[frame], 'Pixel ' + cells[pixel], 'CSV row ' + (index + 2)]
+        .filter(Boolean).join(' · ');
+      rows.push({title, y});
+    }
+  });
+  const populated = groups.filter(group => group.rows.length);
+  if (!populated.length) throw new Error('The MUTED CSV has no spectrum with at least 20 usable channels.');
+  return populated.map(({channels, rows}, index) => {
+    const x = channels.map(({wavenumber}) => wavenumber);
+    const mean = x.map((_, channel) => {
+      let sum = 0, count = 0;
+      for (const {y} of rows) {
+        if (!Number.isFinite(y[channel])) continue;
+        sum += y[channel];
+        count++;
+      }
+      return count ? sum / count : NaN;
+    });
+    const gridLabel = 'Wavelength grid ' + (index + 1);
+    const spectra = rows.map(row => ({...row, x}));
+    if (rows.length > 1) spectra.unshift({title: 'Mean of ' + rows.length + ' spectra', x, y: mean});
+    return {gridLabel, spectra};
+  });
+}
+
 function parseInput(text, name) {
-  const spectrum = parseSpectrum(text, name, value('axis'), value('scale'), {
+  return applyEmissivityProxy(parseSpectrum(text, name, value('axis'), value('scale'), {
     xColumn: byId('x-column').valueAsNumber || undefined,
     yColumn: byId('y-column').valueAsNumber || undefined,
     quantity: value('quantity'),
-  });
+  }));
+}
+
+function applyEmissivityProxy(spectrum) {
   if (spectrum.quantity === 'emissivity' && byId('emissivity-proxy').checked) {
     spectrum.y = spectrum.y.map(y => 1 - y);
     spectrum.quantity = 'reflectance';
@@ -1237,7 +1314,7 @@ function render(result, catalogue, matrix, query, skipped) {
   byId('score').textContent = METHOD_NAMES[result.settings.method] + ' ↓';
   byId('summary').textContent = [
     result.queryName + ' · ' + (query.proxy ? 'Reflectance proxy' : query.quantity === 'emissivity' ? 'Emissivity' : 'Reflectance') + ' · ' + result.compared + ' of ' + result.eligible + ' eligible references scored.',
-    result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS flyby channels compared.' : '',
+    !query.muted && result.settings.sampling === 'mertis' ? result.x.length + ' approximate MERTIS flyby channels compared.' : '',
     ...result.warnings,
     ...(skipped.length ? [skipped.length + ' files skipped. First: ' + skipped[0]] : []),
   ].filter(Boolean).join(' ');
@@ -1494,11 +1571,14 @@ function pcaInput(catalogue, matrix, query, settings, vnir) {
   if (!(min < max && min >= (vnir ? .35 : 2) && max <= (vnir ? 2.5 : 20))) {
     throw new Error(vnir ? 'Choose a VNIR range within 0.35–2.50 µm.' : 'Choose a MIR range within 2–20 µm.');
   }
-  if (!vnir && !(queryResolution > 0 && resolution >= queryResolution && resolution <= 64)) {
+  if (!vnir && !(resolution > 0 && resolution <= 64 && (query.muted || (queryResolution > 0 && resolution >= queryResolution)))) {
     throw new Error('Choose a comparison resolution at least as coarse as the query’s native resolution.');
   }
+  const mutedChannels = query.muted ? mutedComparisonChannels(query, grid, wave => wave >= min - 1e-10 && wave <= max + 1e-10) : undefined;
   const channels = [];
-  if (vnir) {
+  if (mutedChannels) {
+    for (const {index, wavenumber} of mutedChannels) channels.push([1e4 / wavenumber, index]);
+  } else if (vnir) {
     vnirWaves.forEach((nm, index) => channels.push([nm / 1000, index]));
   } else if (sampling === 'mertis') {
     for (const wavelength of MERTIS_FLYBY_WAVELENGTHS_UM) {
@@ -1517,11 +1597,12 @@ function pcaInput(catalogue, matrix, query, settings, vnir) {
     return selected.map(([, i]) => sampleComparison(row, i, kernels.get(native)));
   }
   const spacing = median(query.x.slice(1).map((w, i) => w - query.x[i]));
-  if (!vnir && spacing > resolution / 2) throw new Error('The query is too sparsely sampled for this comparison resolution.');
+  if (!vnir && !query.muted && spacing > resolution / 2) throw new Error('The query is too sparsely sampled for this comparison resolution.');
   if (vnir && query.x.filter(w => 1e4 / w >= min - 1e-8 && 1e4 / w <= max + 1e-8).length < 20) {
     throw new Error('The VNIR interval needs at least 20 measured query points.');
   }
-  let projected = sample(vnir ? vnirSamples(query) : resample(query, grid), queryResolution);
+  let projected = mutedChannels ? mutedChannels.map(channel => channel.signal) :
+    sample(vnir ? vnirSamples(query) : resample(query, grid), queryResolution);
   const omitted = projected.filter(value => !Number.isFinite(value)).length;
   if (vnir && omitted) {
     selected = selected.filter((_, i) => Number.isFinite(projected[i]));
@@ -1822,6 +1903,7 @@ async function run(demo) {
   if (running || !byId('settings').reportValidity()) return;
   running = true;
   const pca = explorerOpen && !demo;
+  byId('muted-spectrum').disabled = true;
   byId('query').disabled = byId('match-tab').disabled = byId('pca-tab').disabled = true;
   if (pca) byId('pca-results').hidden = true;
   byId('library-source').disabled = true;
@@ -1835,6 +1917,7 @@ async function run(demo) {
     const input = byId('query').files[0];
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
     if (!demo && input !== inspectedFile) await describeQuery();
+    const query = demo ? quartzExample(await loadBuiltIn('iris')) : await readQuery(input);
     const files = pca ? [] : Array.from(byId('references').files);
     const vnirSearch = !demo && Number(value('min')) < 2;
     const source = pca ? 'both' : value('library-source');
@@ -1852,7 +1935,6 @@ async function run(demo) {
       progress = {label, done: 0, total};
       showProgress(label + '…');
     }
-    const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
     const vnir = !demo && Number(value('min')) < 2;
     if (demo && Number(value('min')) < 2) {
       byId('min').value = 7;
@@ -1908,6 +1990,7 @@ async function run(demo) {
     byId('library-progress').hidden = true;
     byId('status').textContent = '';
     running = false;
+    byId('muted-spectrum').disabled = false;
     byId('query').disabled = byId('match-tab').disabled = byId('pca-tab').disabled = false;
     byId('references').disabled = false;
     byId('library-source').disabled = !!byId('references').files.length;
@@ -1924,6 +2007,36 @@ let inspection = 0;
 let inspectedFile;
 let autoVnirRange;
 let suggestedRange;
+let queryRead;
+let mutedSelectionFile;
+
+async function readQuery(file) {
+  if (queryRead?.file !== file) {
+    queryRead = {file, data: file.text().then(text => ({text, groups: parseMutedExport(text)}))};
+  }
+  const {text, groups} = await queryRead.data;
+  if (!groups) return parseInput(text, file.name);
+
+  const picker = byId('muted-spectrum');
+  if (mutedSelectionFile !== file && byId('query').files[0] === file) {
+    picker.replaceChildren();
+    groups.forEach(({gridLabel, spectra}, groupIndex) => {
+      const group = document.createElement('optgroup');
+      group.label = gridLabel;
+      spectra.forEach(({title}, spectrumIndex) => group.append(new Option(title, groupIndex + ':' + spectrumIndex)));
+      picker.append(group);
+    });
+    mutedSelectionFile = file;
+  }
+  const [groupIndex, spectrumIndex] = ((mutedSelectionFile === file && picker.value) || '0:0').split(':').map(Number);
+  const {gridLabel, spectra} = groups[groupIndex];
+  const {title, x, y} = spectra[spectrumIndex];
+  return applyEmissivityProxy({
+    name: file.name + ' · ' + gridLabel + ' · ' + title,
+    x, y, quantity: value('quantity') === 'reflectance' ? 'reflectance' : 'emissivity',
+    muted: true, instrument: 'MERTIS TIS', notes: [],
+  });
+}
 
 function suggestMirRange(spectrum, native, target, sampling) {
   const spacing = median(spectrum.x.slice(1).map((w, index) => w - spectrum.x[index]));
@@ -1960,7 +2073,8 @@ function updateRangeControls() {
   const vnir = Number(value('min')) < 2;
   source.querySelector('option[value="iris"]').disabled = vnir;
   if (vnir && source.value === 'iris') source.value = 'both';
-  for (const id of ['resolution-control', 'sampling-control']) byId(id).hidden = vnir;
+  byId('resolution-control').hidden = vnir;
+  byId('sampling-control').hidden = vnir || !byId('muted-control').hidden;
   byId('library-control').hidden = explorerOpen;
 }
 function prefersVnir(min, max) {
@@ -1974,20 +2088,24 @@ async function describeQuery() {
   const file = byId('query').files[0];
   const info = byId('query-info');
   byId('query-range').hidden = true;
+  if (mutedSelectionFile !== file || !file) byId('muted-control').hidden = true;
   if (!file) {
     if (inspectedFile && Number(value('min')) < 2) {
       byId('min').value = 7;
       byId('max').value = 14;
       updateRangeControls();
     }
-    inspectedFile = undefined;
-    info.textContent = 'IRIS, text tables, or uncompressed JCAMP-DX.';
+    inspectedFile = queryRead = mutedSelectionFile = undefined;
+    updateRangeControls();
+    info.textContent = 'IRIS, MUTED CSV, text tables, or uncompressed JCAMP-DX.';
     return;
   }
   info.textContent = 'Reading spectrum…';
   let description;
   try {
-    const spectrum = parseInput(await file.text(), file.name);
+    const spectrum = await readQuery(file);
+    if (request !== inspection) return;
+    byId('muted-control').hidden = !spectrum.muted;
     const quantity = spectrum.proxy ? 'Emissivity → reflectance proxy' :
       spectrum.quantity === 'emissivity' ? 'Emissivity' :
       spectrum.notes.some(note => note.startsWith('No quantity label')) ? 'Assumed reflectance' : 'Reflectance';
@@ -1998,7 +2116,10 @@ async function describeQuery() {
       autoVnirRange = undefined;
       const vnirMin = Math.max(.35, min);
       const vnirMax = Math.min(2.5, max);
-      if (prefersVnir(min, max)) {
+      if (spectrum.muted) {
+        byId('min').value = Math.floor(min * 1000 + 1e-8) / 1000;
+        byId('max').value = Math.ceil(max * 1000 - 1e-8) / 1000;
+      } else if (prefersVnir(min, max)) {
         autoVnirRange = defaultVnirRange(spectrum, vnirMin, vnirMax);
         byId('min').value = Math.ceil((autoVnirRange.min - 1e-9) * 1000) / 1000;
         byId('max').value = Math.floor((autoVnirRange.max + 1e-9) * 1000) / 1000;
@@ -2013,7 +2134,8 @@ async function describeQuery() {
     }
     const native = spectrum.resolution ?? Number(value('native'));
     const target = Number(value('resolution'));
-    const suggestion = autoVnirRange
+    const suggestion = spectrum.muted ? {min: Math.floor(min * 1000 + 1e-8) / 1000,
+      max: Math.ceil(max * 1000 - 1e-8) / 1000} : autoVnirRange
       ? {min: Math.ceil((autoVnirRange.min - 1e-9) * 1000) / 1000,
         max: Math.floor((autoVnirRange.max + 1e-9) * 1000) / 1000}
       : suggestMirRange(spectrum, native, target, value('sampling'));
@@ -2028,7 +2150,7 @@ async function describeQuery() {
       byId('use-query-range').hidden = !suggestion;
       byId('query-suggestion').textContent = suggestion
         ? `Suggested ${autoVnirRange ? 'VNIR' : 'MIR'} bounds: ${suggestion.min.toFixed(3)}–${suggestion.max.toFixed(3)} µm` +
-          (autoVnirRange ? '' : ` at ${target} cm⁻¹ (includes smoothing margins).`)
+          (spectrum.muted ? ' using exported channel centers.' : autoVnirRange ? '' : ` at ${target} cm⁻¹ (includes smoothing margins).`)
         : 'No continuous MIR window at these settings. Check the comparison resolution and sampling.';
     }
     if (autoVnirRange?.cropped) {
@@ -2043,6 +2165,10 @@ async function describeQuery() {
   if (request === inspection) info.textContent = description;
 }
 
+byId('muted-spectrum').addEventListener('change', () => {
+  byId('results').hidden = byId('pca-results').hidden = byId('error').hidden = true;
+  describeQuery();
+});
 byId('query').addEventListener('change', () => {
   byId('pca-results').hidden = true;
   if (explorerOpen && byId('query').files.length) run(false);
