@@ -18,14 +18,14 @@
 <canvas tabindex="0" aria-label="3D map. Arrow keys rotate. Plus and minus zoom. Search to select a star."></canvas>
 <div class="toolbar">
 <div class="search"><input id="search" type="search" placeholder="Find a star or planet" aria-label="Find a star or planet" autocomplete="off"><div id="results"></div></div>
-<select id="radius" aria-label="Distance from the Sun"><option value="5">Within 5 pc</option><option value="10" selected>Within 10 pc</option></select>
-<select id="filter" aria-label="Filter stars"><option value="all">All objects</option><option value="planets">Planet hosts</option><option value="dwarfs">Brown dwarfs</option></select>
+<select id="radius" aria-label="Distance from the Sun"><option value="5" selected>Within 5 pc</option><option value="10">Within 10 pc</option></select>
+<select id="filter" aria-label="Filter stars"><option value="all">All objects</option><option value="planets" selected>Planet hosts</option><option value="dwarfs">Brown dwarfs</option></select>
 <button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="top">Top view</button><button id="reset">Reset view</button>
 </div>
 <div class="legend"><span>Drag to rotate · scroll to zoom · click a star</span><span>◆ Confirmed planet host · dashed line shows height</span></div>
 </section>
 <aside aria-label="Selected object"><div id="details" aria-live="polite"></div>
-<details class="sources"><summary>Data and map notes</summary><p class="hint">Positions use catalog right ascension, declination and parallax at the published epochs. The rings lie in the celestial equatorial plane. The dashed line marks the selected object’s height above or below that plane. Ring labels measure distance in the plane. The distance filter uses the full 3D distance from the Sun. Close companions may overlap.</p><p><a href="https://gruze.org/10pc/">10 parsec sample, version 2</a><br><a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> · snapshot 2026-12-04<br><a href="https://simbad.cds.unistra.fr/simbad/">SIMBAD</a> · <a href="https://aladin.cds.unistra.fr/">Aladin</a></p></details>
+<details class="sources"><summary>Data and map notes</summary><p class="hint">Positions use catalog right ascension, declination and parallax at the published epochs. The rings lie in the celestial equatorial plane. The dashed line marks the selected object’s height above or below that plane. Ring labels measure distance in the plane. The distance filter uses the full 3D distance from the Sun. Close companions may overlap.</p><p><a href="https://gruze.org/10pc/">10 parsec sample, version 2</a><br><a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> · snapshot 2026-12-04<br><a href="https://simbad.idia.ac.za/simbad/">SIMBAD</a> · <a href="https://aladin.cds.unistra.fr/">Aladin</a></p></details>
 </aside>
 </main>
 <script id="catalog" type="application/json">
@@ -39,6 +39,13 @@ const ctx = canvas.getContext('2d');
 const search = $('#search');
 const filter = $('#filter');
 const radius = $('#radius');
+const solarPlanets = ['Mercury','Venus','Earth','Mars','Jupiter','Saturn','Uranus','Neptune'];
+const hasPlanets = s => s.d===0 || s.p.length>0;
+function matchesFilter(s) {
+  if (filter.value==='planets') return hasPlanets(s);
+  if (filter.value==='dwarfs') return s.kind.startsWith('BD');
+  return true;
+}
 const results = $('#results');
 let selected = stars[0], center = stars[0], yaw = -.53, pitch = .68, zoom = 1;
 let width, height, hits = [], frame, pointer;
@@ -80,7 +87,7 @@ function draw() {
   line(project([-limit*cosY,limit*sinY,0]),project([limit*cosY,-limit*sinY,0]));
   line(project([-limit*sinY,-limit*cosY,0]),project([limit*sinY,limit*cosY,0]));
   const [x,y,z] = selected.xyz;
-  if (z !== 0) {
+  if (z !== 0 && matchesFilter(selected)) {
     const foot = project([x,y,0]);
     ctx.strokeStyle = '#94dfdb';
     ctx.setLineDash([4,4]);
@@ -88,7 +95,7 @@ function draw() {
     ctx.setLineDash([]);
     ctx.strokeRect(foot.x-3,foot.y-3,6,6);
   }
-  const visible = stars.filter(s => s.d<=limit && (s===selected || filter.value==='all' || (filter.value==='planets' ? s.p.length : s.kind.startsWith('BD'))));
+  const visible = stars.filter(s => s.d<=limit && matchesFilter(s));
   hits = visible.map(s => ({s,...project(s.xyz)})).filter(p => p.x>=0 && p.x<=width && p.y>=0 && p.y<=height).sort((a,b)=>a.depth-b.depth);
   for (const p of hits) {
     const {s,x,y} = p;
@@ -98,7 +105,7 @@ function draw() {
     const size = s===selected || s.d===0 ? 5 : (s.p.length ? 3.3 : 2) * p.perspective;
     ctx.beginPath(); ctx.arc(x,y,size,0,Math.PI*2); ctx.fill();
     ctx.globalAlpha = 1;
-    if (s.p.length || s===selected) {
+    if (hasPlanets(s) || s===selected) {
       ctx.strokeStyle = s===selected ? '#fff' : '#94dfdb';
       const r = s===selected ? 10 : 6;
       ctx.beginPath();
@@ -132,10 +139,14 @@ function link(text, url, parent) {
 const ads = code => 'https://ui.adsabs.harvard.edu/abs/'+encodeURIComponent(code)+'/abstract';
 function updateCount() {
   const limit=Number(radius.value);
-  $('#count').textContent=stars.filter(s=>s.d<=limit).length+' objects within '+limit+' pc · '+(limit*3.26156).toFixed(1)+' light-years';
+  const count=stars.filter(s=>s.d<=limit && matchesFilter(s)).length;
+  const label=filter.value==='planets'?'planet hosts':filter.value==='dwarfs'?'brown dwarfs':'objects';
+  $('#count').textContent=count+' '+label+' within '+limit+' pc · '+(limit*3.26156).toFixed(1)+' light-years';
 }
 function select(s, focus=false) {
-  if (s.d>Number(radius.value)) { radius.value='10'; updateCount(); }
+  if (s.d>Number(radius.value)) radius.value='10';
+  if (focus && !matchesFilter(s)) filter.value='all';
+  updateCount();
   selected=s;
   if (focus) { center=s; zoom=Math.max(zoom,1.8); }
   const box=$('#details'); box.replaceChildren();
@@ -152,7 +163,11 @@ function select(s, focus=false) {
     const group=node('div','',box,'links');
     for (const other of companions) node('button',other.name,group).onclick=()=>select(other,true);
   }
-  if (s.d) {
+  if (s.d===0) {
+    node('h3','Solar System planets',box);
+    const group=node('div','',box,'links');
+    for (const planet of solarPlanets) link(planet,'https://science.nasa.gov/'+planet.toLowerCase()+'/',group);
+  } else {
     node('h3','Confirmed planets',box);
     if (!s.p.length) node('p','None linked in this snapshot.',box,'hint');
     for (const p of s.p) {
@@ -165,7 +180,7 @@ function select(s, focus=false) {
     }
     node('h3','Observations and references',box);
     const links=node('div','',box,'links');
-    if (s.simbad) link('SIMBAD', 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident='+encodeURIComponent(s.simbad),links);
+    if (s.simbad) link('SIMBAD', 'https://simbad.idia.ac.za/simbad/sim-id?Ident='+encodeURIComponent(s.simbad),links);
     if (s.ref && /^\d{4}/.test(s.ref)) link('Spectral type paper',ads(s.ref),links);
     if (s.gaia) link('Gaia spectrum lookup','https://gea.esac.esa.int/archive/',links);
     if (s.gaia) node('p','Gaia source ID '+s.gaia,box,'hint');
@@ -184,7 +199,7 @@ function updateSearch() {
   results.replaceChildren();
   const q=search.value.trim().toLowerCase();
   if (!q) return;
-  const found=stars.filter(s=>[s.name,s.alias,s.system,...s.p.map(p=>p.name)].join(' ').toLowerCase().includes(q)).slice(0,8);
+  const found=stars.filter(s=>[s.name,s.alias,s.system,...(s.d===0?solarPlanets:s.p.map(p=>p.name))].join(' ').toLowerCase().includes(q)).slice(0,8);
   if (!found.length) node('p','No matches',results,'hint');
   for (const s of found) node('button',s.name+' · '+fmt(s.d*3.26156)+' ly'+(s.d>Number(radius.value)?' · show in 10 pc':''),results).onclick=()=>{
     search.value=s.name; results.replaceChildren(); select(s,true); canvas.focus();
@@ -195,7 +210,7 @@ function rotate(x,y){yaw+=x; pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,pitch+
 search.addEventListener('input',updateSearch);
 search.addEventListener('keydown',e=>{if(e.key==='Enter')results.querySelector('button')?.click(); if(e.key==='Escape')results.replaceChildren();});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))results.replaceChildren();});
-filter.onchange=schedule;
+filter.onchange=()=>{updateCount();schedule();};
 $('#in').onclick=()=>changeZoom(1.25);
 $('#out').onclick=()=>changeZoom(.8);
 function resetView(pitchAngle=.68) { center=stars[0];yaw=-.53;pitch=pitchAngle;zoom=1;schedule(); }
@@ -238,7 +253,6 @@ new ResizeObserver(()=>{
   canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
   ctx.setTransform(dpr,0,0,dpr,0,0);schedule();
 }).observe(canvas);
-updateCount();
 select(stars[0]);
 </script>
 </body>
