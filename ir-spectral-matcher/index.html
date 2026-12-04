@@ -99,8 +99,8 @@ th { color: #284b5d; background: #f1f6f8; }
       <span class="spectrum-mark" aria-hidden="true"></span>
       <h1>IR Spectral Matcher</h1>
     </div>
-  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a> and the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
-  <p><small>IRIS spectra were collected at Universität Münster. RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value.</small></p>
+  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a>, the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>, and <a href="https://doi.org/10.5066/F7RR1WDJ">USGS Spectral Library Version 7</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
+  <p><small>IRIS spectra were collected at Universität Münster. RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value. USGS entries include minerals, coatings, soils, geologic mixtures, and water ice. USGS relative reflectance can differ in scale from absolute reflectance.</small></p>
   </header>
   <p id="library-status" role="status">Reference data load when you start a match.</p>
   <nav class="analysis-tabs" aria-label="Analysis views">
@@ -113,9 +113,10 @@ th { color: #284b5d; background: #f1f6f8; }
       <label>Query spectrum <input id="query" type="file">
         <small id="query-info" role="status">IRIS, text tables, or uncompressed JCAMP-DX.</small></label>
       <label id="library-control">Reference library <select id="library-source">
-        <option value="both" selected>IRIS + RELAB</option>
+        <option value="both" selected>All available libraries</option>
         <option value="iris">IRIS only</option>
         <option value="relab">RELAB only</option>
+        <option value="usgs">USGS only</option>
       </select></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="0.35" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="0.35" max="20" step="any" value="14" required></label>
@@ -221,7 +222,7 @@ th { color: #284b5d; background: #f1f6f8; }
         <button id="pca-fit-all" type="button">Fit all retained points</button>
       </div>
       <canvas id="pca-map" aria-label="Principal component scores for the library and uploaded spectrum"></canvas>
-      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#bd4d21">◆ Your upload</span> · Scroll over the map to zoom at the cursor. Hover to identify a point or click to pin its details.</small>
+      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#48783e">■ USGS</span> · <span style="color:#bd4d21">◆ Your upload</span> · Scroll over the map to zoom at the cursor. Hover to identify a point or click to pin its details.</small>
       <small id="pca-viewport"></small>
       <p id="pca-point"></p>
       <div class="pca-panels">
@@ -756,12 +757,12 @@ function parseInput(text, name) {
   return spectrum;
 }
 
-function preparedLibrary(catalogue, buffer) {
+function preparedLibrary(catalogue, buffer, expectedGrid = grid) {
   const {grid: sourceGrid, records} = catalogue;
-  if (sourceGrid?.start !== grid.start || sourceGrid?.step !== grid.step ||
-      sourceGrid?.count !== grid.count || !Array.isArray(records) || !records.length ||
+  if (sourceGrid?.start !== expectedGrid.start || sourceGrid?.step !== expectedGrid.step ||
+      sourceGrid?.count !== expectedGrid.count || !Array.isArray(records) || !records.length ||
       !records.every((record, i) => record?.index === i && typeof record.name === 'string') ||
-      buffer.byteLength !== records.length * grid.count * 4) {
+      buffer.byteLength !== records.length * expectedGrid.count * 4) {
     throw new Error('The prepared catalogue and spectra do not match the expected IRIS format.');
   }
   return [catalogue, new Float32Array(buffer)];
@@ -769,39 +770,65 @@ function preparedLibrary(catalogue, buffer) {
 
 const builtInLibraries = new Map();
 
-function loadBuiltIn(name) {
-  if (!builtInLibraries.has(name)) {
-    const load = name === 'both'
-      ? Promise.all([loadBuiltIn('iris'), loadBuiltIn('relab')]).then(combineLibraries)
-      : loadSource(name);
-    builtInLibraries.set(name, load.catch(error => {
-      builtInLibraries.delete(name);
+const mirSources = {
+  iris: {path: '/iris/library/', parts: 2},
+  relab: {path: '/iris/library/relab/', parts: 6},
+  usgs: {path: './usgs/mir/', parts: 1},
+};
+const vnirSources = {
+  relab: {path: './vnir/'},
+  usgs: {path: './usgs/vnir/', parts: 1},
+};
+
+function selectedSources(source, vnir) {
+  const sources = vnir ? vnirSources : mirSources;
+  return source === 'both' ? Object.keys(sources) : [source];
+}
+
+function loadBuiltIn(source, vnir = false) {
+  const key = (vnir ? 'vnir:' : 'mir:') + source;
+  if (!builtInLibraries.has(key)) {
+    const load = source === 'both'
+      ? Promise.all(selectedSources(source, vnir).map(name => loadBuiltIn(name, vnir))).then(combineLibraries)
+      : loadSource(source, vnir);
+    builtInLibraries.set(key, load.catch(error => {
+      builtInLibraries.delete(key);
       throw error;
     }));
   }
-  return builtInLibraries.get(name);
+  return builtInLibraries.get(key);
 }
 
-async function loadSource(name) {
-  const path = name === 'iris' ? '/iris/library/' : '/iris/library/relab/';
+async function loadSource(name, vnir) {
+  const {path} = (vnir ? vnirSources : mirSources)[name];
+  if (vnir && name === 'relab') return loadVnir();
   const [catalogue, buffer] = await Promise.all([
     loadCatalogue(path),
-    loadSpectra(path, name),
+    name === 'usgs' ? loadCompressedSpectra(path + 'spectra.f32.gz') : loadSpectra(path, name),
   ]);
   if (name === 'iris') {
     for (const record of catalogue.records) record.source = 'IRIS';
   }
-  return preparedLibrary(catalogue, buffer);
+  return preparedLibrary(catalogue, buffer, vnir ? vnirGrid : grid);
 }
 
-function combineLibraries([[iris, irisMatrix], [relab, relabMatrix]]) {
-  const matrix = new Float32Array(irisMatrix.length + relabMatrix.length);
-  matrix.set(irisMatrix);
-  matrix.set(relabMatrix, irisMatrix.length);
-  const records = [...iris.records, ...relab.records.map((record, i) => ({
-    ...record, index: iris.records.length + i,
-  }))];
-  return [{grid: iris.grid, records}, matrix];
+function combineLibraries(libraries) {
+  const matrix = new Float32Array(libraries.reduce((total, [, values]) => total + values.length, 0));
+  const records = [];
+  let offset = 0;
+  for (const [catalogue, values] of libraries) {
+    matrix.set(values, offset);
+    offset += values.length;
+    for (const record of catalogue.records) records.push({...record, index: records.length});
+  }
+  const companions = libraries.find(([catalogue]) => catalogue.companions)?.[0].companions;
+  return [{grid: libraries[0][0].grid, records, companions}, matrix];
+}
+
+function loadCompressedSpectra(url) {
+  return downloadLibraryFile(url, response =>
+    new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  );
 }
 
 async function loadSpectra(path, name) {
@@ -822,7 +849,9 @@ async function fetchLibraryFile(url) {
   return response;
 }
 
-const sourceNames = {both: 'IRIS + RELAB', iris: 'IRIS', relab: 'RELAB'};
+function libraryName(source, vnir) {
+  return selectedSources(source, vnir).map(name => name.toUpperCase()).join(' + ') + (vnir ? ' VNIR' : '');
+}
 const catalogueCache = new Map();
 let progress;
 let librarySelection = 0;
@@ -865,24 +894,25 @@ async function refreshLibrarySelection(event) {
   const ticket = ++librarySelection;
   if (!running && event?.type !== 'toggle') byId('results').hidden = byId('error').hidden = true;
   const files = Array.from(byId('references').files);
-  const source = value('library-source');
   const vnir = Number(value('min')) < 2;
+  const source = value('library-source');
   const status = byId('library-status');
   byId('library-source').disabled = !!files.length || running;
   if (running) return;
   status.textContent = files.length ? 'Using your selected reference files.' :
-    (vnir ? 'RELAB VNIR' : sourceNames[source]) + ' selected. Spectra load when you start a match.';
+    libraryName(source, vnir) + ' selected. Spectra load when you start a match.';
   if (!byId('reference-options').open) return;
   try {
     const catalogueFile = files.find(file => file.name === 'catalogue.json');
     let records;
     if (catalogueFile) records = JSON.parse(await catalogueFile.text()).records;
     else if (files.length) records = files.map(file => referenceMetadata(file.name));
-    else if (vnir) records = (await loadCatalogue('./vnir/')).records.map(vnirRecord);
     else {
-      const paths = {iris: ['/iris/library/'], relab: ['/iris/library/relab/'],
-        both: ['/iris/library/', '/iris/library/relab/']};
-      records = (await Promise.all(paths[source].map(loadCatalogue))).flatMap(catalogue => catalogue.records);
+      const sources = vnir ? vnirSources : mirSources;
+      records = (await Promise.all(selectedSources(source, vnir).map(async name => {
+        const {records} = await loadCatalogue(sources[name].path);
+        return vnir && name === 'relab' ? records.map(vnirRecord) : records;
+      }))).flat();
     }
     if (ticket === librarySelection && !running) setFilterOptions(records);
   } catch {
@@ -1180,6 +1210,7 @@ function sourceRecordUrl(record) {
   if (record.source === 'IRIS' && /^\d+$/.test(record.sampleId)) {
     return 'https://iris.uni-muenster.de/?id=' + encodeURIComponent(record.sampleId);
   }
+  if (record.source === 'USGS') return 'https://doi.org/10.5066/F7RR1WDJ';
   if (record.source !== 'RELAB') return null;
   const prefix = 'urn:nasa:pds:relab:data_reflectance:';
   const fallback = /^[a-z0-9_-]+\.tab$/i.test(record.filename)
@@ -1227,7 +1258,7 @@ function render(result, catalogue, matrix, query, skipped) {
       name.target = '_blank';
       name.rel = 'noopener noreferrer';
     }
-    const metadata = [record.source, grain, geometryLabel(record)].filter(Boolean).join(' · ');
+    const metadata = [record.source, record.reflectanceScale === 'RREF' ? 'Relative reflectance' : '', grain, geometryLabel(record)].filter(Boolean).join(' · ');
     reference.append(name);
     if (metadata) reference.append(' · ' + metadata);
     if (result.vnir) {
@@ -1328,13 +1359,9 @@ function loadVnir() {
   vnirLibrary ??= (async () => {
     const path = './vnir/';
     const {records, companions, parts} = await loadCatalogue(path);
-    if (progress) progress.total = parts;
     const matrix = new Float32Array(records.length * vnirGrid.count);
     await Promise.all(Array.from({length: parts}, async (_, part) => {
-      const bytes = await downloadLibraryFile(path + 'spectra-' + part + '.f32.gz', async response => {
-        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-        return new Response(stream).arrayBuffer();
-      });
+      const bytes = await loadCompressedSpectra(path + 'spectra-' + part + '.f32.gz');
       const values = new Float32Array(bytes);
       const rows = Math.min(1000, records.length - 1000 * part);
       if (rows <= 0 || values.length !== rows * vnirGrid.count) throw new Error('VNIR library data are incomplete.');
@@ -1451,7 +1478,7 @@ async function uploadedVnir(files) {
 let explorerOpen = false;
 let pcaView;
 let pcaWheelHandler;
-const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', Query: '#bd4d21'};
+const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', USGS: '#48783e', Query: '#bd4d21'};
 
 function pcaInput(catalogue, matrix, query, settings, vnir) {
   const {grid, records} = catalogue;
@@ -1802,13 +1829,20 @@ async function run(demo) {
     if (!demo && !input) throw new Error('Select a query spectrum or try the quartz example.');
     if (!demo && input !== inspectedFile) await describeQuery();
     const files = pca ? [] : Array.from(byId('references').files);
-    const source = pca ? 'both' : value('library-source');
     const vnirSearch = !demo && Number(value('min')) < 2;
-    const needsIris = (demo || (!files.length && !vnirSearch && source !== 'relab')) && !builtInLibraries.has('iris');
-    const needsRelab = !files.length && !vnirSearch && source !== 'iris' && !builtInLibraries.has('relab');
-    if ((!files.length && vnirSearch && !vnirLibrary) || needsIris || needsRelab) {
-      const label = vnirSearch ? 'Loading RELAB VNIR' : 'Loading reference spectra';
-      progress = {label, done: 0, total: (needsIris ? 2 : 0) + (needsRelab ? 6 : 0)};
+    const source = pca ? 'both' : value('library-source');
+    const pending = new Set(files.length ? [] : selectedSources(source, vnirSearch));
+    if (demo) pending.add('iris');
+    const sources = vnirSearch ? vnirSources : mirSources;
+    let total = 0;
+    for (const name of pending) {
+      if (builtInLibraries.has((vnirSearch ? 'vnir:' : 'mir:') + name)) continue;
+      const config = sources[name];
+      total += config.parts ?? (await loadCatalogue(config.path)).parts;
+    }
+    if (total) {
+      const label = 'Loading reference spectra';
+      progress = {label, done: 0, total};
       showProgress(label + '…');
     }
     const query = demo ? quartzExample(await loadBuiltIn('iris')) : parseInput(await input.text(), input.name);
@@ -1823,13 +1857,13 @@ async function run(demo) {
       throw new Error('Upload emissivity references or enable the 1 − emissivity proxy under Advanced import settings.');
     }
     const {library, skipped} = vnir
-      ? (files.length ? await uploadedVnir(files) : {library: await loadVnir(), skipped: []})
+      ? (files.length ? await uploadedVnir(files) : {library: await loadBuiltIn(source, true), skipped: []})
       : (files.length ? await loadLibrary(files, genericResolution) : {library: await loadBuiltIn(source), skipped: []});
     if (!pca) setFilterOptions(library[0].records);
     if (!files.length) byId('library-status').textContent =
-      library[0].records.length.toLocaleString() + ' ' + (vnir ? 'RELAB VNIR' : sourceNames[source]) + ' reflectance measurements ready to search.';
+      library[0].records.length.toLocaleString() + ' ' + libraryName(source, vnir) + ' reflectance measurements ready to search.';
     // The quartz example index is an identity only if the search includes the original IRIS rows.
-    if (demo && (files.length || source === 'relab')) delete query.libraryIndex;
+    if (demo && (files.length || (source !== 'iris' && source !== 'both'))) delete query.libraryIndex;
     const [catalogue, matrix] = library;
     if (!catalogue.records.some(record => (record.quantity ?? 'reflectance') === (query.quantity ?? 'reflectance'))) {
       throw new Error('No reference files have the same spectral quantity as the query.');
@@ -1915,9 +1949,12 @@ byId('use-query-range').addEventListener('click', () => {
   refreshLibrarySelection();
 });
 function updateRangeControls() {
+  const source = byId('library-source');
   const vnir = Number(value('min')) < 2;
+  source.querySelector('option[value="iris"]').disabled = vnir;
+  if (vnir && source.value === 'iris') source.value = 'both';
   for (const id of ['resolution-control', 'sampling-control']) byId(id).hidden = vnir;
-  byId('library-control').hidden = vnir || explorerOpen;
+  byId('library-control').hidden = explorerOpen;
 }
 function prefersVnir(min, max) {
   const vnirSpan = Math.min(2.5, max) - Math.max(.35, min);
@@ -1958,7 +1995,6 @@ async function describeQuery() {
         autoVnirRange = defaultVnirRange(spectrum, vnirMin, vnirMax);
         byId('min').value = Math.ceil((autoVnirRange.min - 1e-9) * 1000) / 1000;
         byId('max').value = Math.floor((autoVnirRange.max + 1e-9) * 1000) / 1000;
-        byId('library-status').textContent = 'RELAB VNIR library selected by wavelength.';
       } else if (previousVnirRange || Number(value('min')) < 2) {
         byId('min').value = 7;
         byId('max').value = 14;
@@ -1966,6 +2002,7 @@ async function describeQuery() {
       }
       inspectedFile = file;
       updateRangeControls();
+      if (!running) refreshLibrarySelection();
     }
     const native = spectrum.resolution ?? Number(value('native'));
     const target = Number(value('resolution'));
