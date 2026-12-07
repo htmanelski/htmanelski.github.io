@@ -99,8 +99,8 @@ th { color: #284b5d; background: #f1f6f8; }
       <span class="spectrum-mark" aria-hidden="true"></span>
       <h1>IR Spectral Matcher</h1>
     </div>
-  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a>, the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>, and <a href="https://doi.org/10.5066/F7RR1WDJ">USGS Spectral Library Version 7</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
-  <p><small>IRIS spectra were collected at Universität Münster. RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value. USGS entries include minerals, coatings, soils, geologic mixtures, and water ice. USGS relative reflectance can differ in scale from absolute reflectance.</small></p>
+  <p>Compare reflectance or emissivity spectra with uploaded references, or search reflectance spectra from the <a href="https://iris.uni-muenster.de/">IRIS database</a>, the <a href="https://doi.org/10.17189/1519032">RELAB spectral library</a>, <a href="https://doi.org/10.5066/F7RR1WDJ">USGS Spectral Library Version 7</a>, and the <a href="https://speclib.jpl.nasa.gov/">ECOSTRESS Spectral Library</a> in the VNIR or mid-infrared. Your query stays in this browser.</p>
+  <p><small>IRIS spectra were collected at Universität Münster. RELAB spectra are from the <a href="https://doi.org/10.17189/1519032">NASA RELAB Spectral Library at Brown University</a>. RELAB measurements use an assumed 4 cm⁻¹ resolution where the export lacks that value. USGS entries include minerals, coatings, soils, geologic mixtures, and water ice. USGS relative reflectance can differ in scale from absolute reflectance. ECOSTRESS entries are rock and mineral reflectance measurements. For MIR comparisons, their assumed resolution is twice the median native wavenumber spacing within the matcher grid, with a minimum of 4 cm⁻¹.</small></p>
   </header>
   <p id="library-status" role="status">Reference data load when you start a match.</p>
   <nav class="analysis-tabs" aria-label="Analysis views">
@@ -119,6 +119,7 @@ th { color: #284b5d; background: #f1f6f8; }
         <option value="iris">IRIS only</option>
         <option value="relab">RELAB only</option>
         <option value="usgs">USGS only</option>
+        <option value="ecostress">ECOSTRESS only</option>
       </select></label>
       <label>Start wavelength (µm) <input id="min" type="number" min="0.35" max="20" step="any" value="7" required></label>
       <label>End wavelength (µm) <input id="max" type="number" min="0.35" max="20" step="any" value="14" required></label>
@@ -225,7 +226,7 @@ th { color: #284b5d; background: #f1f6f8; }
         <button id="pca-fit-all" type="button">Fit all retained points</button>
       </div>
       <canvas id="pca-map" aria-label="Principal component scores for the library and uploaded spectrum"></canvas>
-      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#48783e">■ USGS</span> · <span style="color:#bd4d21">◆ Your upload</span> · Scroll over the map to zoom at the cursor. Hover to identify a point or click to pin its details.</small>
+      <small><span style="color:#176a81">■ IRIS</span> · <span style="color:#945a83">■ RELAB</span> · <span style="color:#48783e">■ USGS</span> · <span style="color:#6750a4">■ ECOSTRESS</span> · <span style="color:#bd4d21">◆ Your upload</span> · Scroll over the map to zoom at the cursor. Hover to identify a point or click to pin its details.</small>
       <small id="pca-viewport"></small>
       <p id="pca-point"></p>
       <div class="pca-panels">
@@ -724,7 +725,7 @@ function setFilterOptions(records) {
       a.localeCompare(b, undefined, {numeric: true}));
     select.replaceChildren(new Option(label, 'all'));
     for (const option of options) {
-      const suffix = id === 'grain' && !/unspecified/i.test(option) ? ' µm' : '';
+      const suffix = id === 'grain' && /^[0-9<>≤≥]/.test(option) ? ' µm' : '';
       select.add(new Option(option + suffix, option));
     }
     select.value = options.includes(previous) ? previous : 'all';
@@ -858,10 +859,12 @@ const builtInLibraries = new Map();
 const mirSources = {
   iris: {path: '/iris/library/', parts: 2},
   relab: {path: '/iris/library/relab/', parts: 6},
+  ecostress: {path: './ecostress/mir/', parts: 1},
   usgs: {path: './usgs/mir/', parts: 1},
 };
 const vnirSources = {
   relab: {path: './vnir/'},
+  ecostress: {path: './ecostress/vnir/', parts: 1},
   usgs: {path: './usgs/vnir/', parts: 1},
 };
 
@@ -889,7 +892,7 @@ async function loadSource(name, vnir) {
   if (vnir && name === 'relab') return loadVnir();
   const [catalogue, buffer] = await Promise.all([
     loadCatalogue(path),
-    name === 'usgs' ? loadCompressedSpectra(path + 'spectra.f32.gz') : loadSpectra(path, name),
+    (name === 'usgs' || name === 'ecostress') ? loadCompressedSpectra(path + 'spectra.f32.gz') : loadSpectra(path, name),
   ]);
   if (name === 'iris') {
     for (const record of catalogue.records) record.source = 'IRIS';
@@ -1295,6 +1298,7 @@ function sourceRecordUrl(record) {
   if (record.source === 'IRIS' && /^\d+$/.test(record.sampleId)) {
     return 'https://iris.uni-muenster.de/?id=' + encodeURIComponent(record.sampleId);
   }
+  if (record.source === 'ECOSTRESS') return 'https://speclib.jpl.nasa.gov/library';
   if (record.source === 'USGS') return 'https://doi.org/10.5066/F7RR1WDJ';
   if (record.source !== 'RELAB') return null;
   const prefix = 'urn:nasa:pds:relab:data_reflectance:';
@@ -1327,7 +1331,7 @@ function render(result, catalogue, matrix, query, skipped) {
     const row = ranking.insertRow();
     const button = document.createElement('button');
     button.type = 'button';
-    const grain = record.grain && !/unspecified/i.test(record.grain) ? record.grain + ' µm' : record.grain;
+    const grain = record.grain && /^[0-9<>≤≥]/.test(record.grain) ? record.grain + ' µm' : record.grain;
     button.textContent = 'Plot';
     button.setAttribute('aria-label', 'Plot ' + record.name);
     button.addEventListener('click', () => {
@@ -1563,7 +1567,7 @@ async function uploadedVnir(files) {
 let explorerOpen = false;
 let pcaView;
 let pcaWheelHandler;
-const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', USGS: '#48783e', Query: '#bd4d21'};
+const PCA_COLORS = {IRIS: '#176a81', RELAB: '#945a83', USGS: '#48783e', ECOSTRESS: '#6750a4', Query: '#bd4d21'};
 
 function pcaInput(catalogue, matrix, query, settings, vnir) {
   const {grid, records} = catalogue;
