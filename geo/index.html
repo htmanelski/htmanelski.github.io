@@ -3,12 +3,15 @@
 <title>GEO rendezvous lab · Henry Manelski</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#080f18;color:#edf4fd;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;--a:#65ead2;--b:#ffc16b;--m:#a1b3c7;--l:#253546}main{max-width:1220px;margin:auto;padding:24px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{border-bottom:1px solid var(--l);padding-bottom:15px}a,output,.mint{color:var(--a)}a{text-decoration:none}a:hover{text-decoration:underline}h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.05em;margin:18px 0 2px}p{margin:4px 0 16px;color:var(--m)}small,nav,.cap{color:var(--m);font:12px/1.5 ui-monospace,monospace}.cap{text-transform:uppercase;letter-spacing:.12em}section,aside,details{background:#101b29;border:1px solid var(--l);border-radius:15px;padding:20px;min-width:0}.grid{display:grid;grid-template-columns:1.42fr 1fr;gap:16px}.map{background:radial-gradient(ellipse at center,#122c43,#0b1522 68%);position:relative;display:flex;flex-direction:column}canvas{display:block;width:100%;min-width:0}#orbit{height:clamp(345px,41vw,500px);margin:auto;touch-action:pan-y}button,select,input[type=number]{border:1px solid #374e64;border-radius:7px;padding:8px;background:#172739;color:inherit;font:inherit;min-width:0}select{flex:1;width:100%}button,select,input[type=range],summary{cursor:pointer}button:hover{border-color:var(--a)}button{font-size:13px}input[type=range]{accent-color:var(--a);width:100%;margin:8px 0;min-width:0}label{font-size:14px;display:block}input[type=number]{display:block;width:100%;margin-top:4px}hr{border:none;border-top:1px solid var(--l);margin:15px 0}.fields,.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.fields label{color:var(--m);font-size:12px}.stats b{font-weight:550;font-size:clamp(19px,2.2vw,28px);display:block;letter-spacing:-.04em}.stats{margin:10px 0}.gold{color:var(--b)}#tip{display:none;position:absolute;background:#20354b;padding:6px 9px;border-radius:6px;font-size:12px;pointer-events:none}.legend{display:flex;gap:14px;justify-content:center;font-size:12px;flex-wrap:wrap;color:var(--m)}#clock{white-space:nowrap}h2{font-size:18px;letter-spacing:-.03em;margin:0 0 4px}.charts{margin:16px 0;grid-template-columns:1fr 1fr}.charts p{font-size:13px}#curve{height:210px;cursor:crosshair}#matrix{display:grid;grid-template-columns:40px repeat(6,1fr);gap:4px;align-items:center;font-size:11px;text-align:center;color:var(--m)}#matrix button{padding:7px 0;font-size:12px;border:1px solid transparent}#matrix button:hover,#matrix .sel{border-color:white}details{font-size:14px}details p{max-width:950px;margin:12px 0}#play{min-width:74px}#note{line-height:1.6}#info{display:block;margin:6px 0;min-height:18px}#summary{font-size:13px;color:var(--m)}@media(max-width:820px){.grid{grid-template-columns:1fr}main{padding:12px}section,aside,details{padding:14px}#orbit{height:min(102vw,480px)}nav{font-size:10px}.legend{gap:8px}}
-#tools{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}#tools>*{flex:1;min-width:180px}#search{border:1px solid #374e64;background:#172739;color:white;padding:9px;border-radius:7px;font:inherit}#box{padding:11px 13px;border-radius:9px;background:#0a1420;font-size:13px}#links{display:flex;gap:13px;flex-wrap:wrap;margin-top:6px;font-size:12px}#basis{color:var(--m)}#price{display:block;font-size:18px}#hint{margin:6px 0}#neighbors{display:flex;gap:6px;overflow-x:auto;margin:8px 0}#neighbors button{white-space:nowrap}#neighbors:empty{display:none}#target{font-size:14px}#info{overflow-wrap:anywhere}#orbit{height:clamp(345px,44vw,560px)}#outside{color:#b49bea}button:disabled{opacity:.4}#share{font-size:12px}#mapTitle{display:flex;flex-wrap:wrap;gap:4px}#tools small{flex:1.2}@media(max-width:820px){#orbit{height:min(102vw,480px)}#tools{gap:6px}#tools>*{min-width:210px}} table{border-collapse:collapse;min-width:700px;text-align:left;font-size:13px}td,th{padding:10px;border-bottom:1px solid var(--l)}td:first-child,td:last-child{white-space:nowrap}th{color:var(--m)} </style>
+#tools{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}#tools>*{flex:1;min-width:180px}#search{border:1px solid #374e64;background:#172739;color:white;padding:9px;border-radius:7px;font:inherit}#box{padding:11px 13px;border-radius:9px;background:#0a1420;font-size:13px}#links{display:flex;gap:13px;flex-wrap:wrap;margin-top:6px;font-size:12px}#basis{color:var(--m)}#price{display:block;font-size:18px}#hint{margin:6px 0}#neighbors{display:flex;gap:6px;overflow-x:auto;margin:8px 0}#neighbors button{white-space:nowrap}#neighbors:empty{display:none}#target{font-size:14px}#info{overflow-wrap:anywhere}#orbit{height:clamp(345px,44vw,560px)}#outside{color:#b49bea}button:disabled{opacity:.4}#share{font-size:12px}#mapTitle{display:flex;flex-wrap:wrap;gap:4px}#tools small{flex:1.2}@media(max-width:820px){#orbit{height:min(102vw,480px)}#tools{gap:6px}#tools>*{min-width:210px}} table{border-collapse:collapse;min-width:700px;text-align:left;font-size:13px}td,th{padding:10px;border-bottom:1px solid var(--l)}td:first-child,td:last-child{white-space:nowrap}th{color:var(--m)} #lifetime{margin:20px 0;scroll-margin-top:12px}#lifetime .go{color:#071820;background:var(--a);font-weight:650}#inputs{grid-template-columns:repeat(4,1fr)}#graphs{margin:24px 0 10px;grid-template-columns:1fr 1fr}#graphs>div{min-width:0}#graphs canvas{height:235px}#graphs p,#explain{font-size:13px}#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#cards article{padding:14px;background:#0a1420;border-radius:9px;border-top:2px solid}#cards b{font-size:30px}#cards small{display:block}#results[hidden]{display:none}#runmsg{margin-left:auto}#lifetime input{color:#eef6ff}#lifetime form{margin-bottom:10px}#lifetime th{white-space:nowrap}#lifetime td{text-align:right}#lifetime td:first-child{text-align:left}#lifetime th:not(:first-child){text-align:right}
+@media(max-width:820px){#inputs{grid-template-columns:1fr 1fr}#graphs,#cards{grid-template-columns:1fr}#graphs canvas{height:210px}#lifetime .row{flex-wrap:wrap}}
+#splits{display:flex;align-items:end;gap:2px}#splits button{flex:1;background:transparent;border-color:transparent;padding:3px 0}#splits button:hover{border-color:var(--a)}#splits i{display:block;width:70%;margin:6px auto;border-radius:3px 3px 0 0}#splitNote{font-size:13px}@media(max-width:600px){#splits small{font-size:9px}#splits button{font-size:11px}}
+</style>
 <main>
-<nav><a href="/">← Henry Manelski</a><span>ORBITAL MECHANICS &nbsp; / &nbsp; GEO</span></nav>
+<nav><a href="/">← Henry Manelski</a><a href="#lifetime">Single-inspector lifetime ↓</a></nav>
 <h1>GEO rendezvous lab</h1>
 <p>How quickly could an inspection satellite reach a spacecraft? Choose a catalog, then select a dot or search by name or NORAD ID.</p>
-<div id=tools><select id=scope aria-label="Catalog"><option value=all>On orbit · all 561</option><option value=tele>Telecom families</option><option value=model>Within model limits</option><option value=reports>Reported costs &amp; coverage</option><option value=future>Planned missions · 12</option></select><input type=search id=search placeholder="Find within catalog…" aria-label="Search selected catalog"><small id=tally></small></div>
+<p><a href="#lifetime">Compare chemical, hybrid and electric propulsion over five years ↓</a></p><div id=tools><select id=scope aria-label="Catalog"><option value=all>On orbit · all 561</option><option value=tele>Telecom families</option><option value=model>Within model limits</option><option value=reports>Reported costs &amp; coverage</option><option value=future>Planned missions · 12</option></select><input type=search id=search placeholder="Find within catalog…" aria-label="Search selected catalog"><small id=tally></small></div>
 <div class=grid>
 <section class=map>
 <header><span class=cap>North pole · Earth-fixed</span><small id=stamp>25 Dec 2026 UTC</small></header>
@@ -27,9 +30,11 @@
 <label>Wet mass / vehicle (kg)<input id=mass type=number min=1 max=50000 value=100></label>
 <label>Propellant on board (kg)<input id=fuel type=number min=0 max=49999 step=any value=5></label>
 <label>Specific impulse (s)<input id=isp type=number min=10 max=5000 value=230></label>
-<label>Protected reserve (m/s)<input id=reserve type=number min=0 max=5000 value=50></label>
+<label>Proximity per visit (m/s)<input type=number id=prox min=0 max=500 value=20 step=any></label>
+<label>Transfer corrections (%)<input type=number id=margin min=0 max=100 value=10 step=any></label>
+<label>Protected reserve (m/s)<input id=reserve type=number min=0 max=5000 step=any value=50></label>
 </div>
-<hr><div class=row><span class=cap>One-way estimate</span><strong id=status></strong></div>
+<hr><div class=row><span class=cap>Transfer + inspection</span><strong id=status></strong></div>
 <div class=stats aria-live=polite>
 <div><small>Required Δv</small><b class=mint id=cost></b></div><div><small>Propellant needed</small><b id=used></b></div>
 <div><small>Spendable Δv</small><b id=budget></b></div><div><small>Targets within budget</small><b id=reach></b></div></div>
@@ -39,6 +44,49 @@
 <section><h2>What does a faster arrival cost?</h2><p>Selected target · click the curve to change arrival time.</p><canvas id=curve aria-label="Required delta-v versus days, logarithmic axes"></canvas><small id=soon></small></section>
 <section><h2>What share of targets can you reach?</h2><p>Only targets within model limits count. Rows show inspector count. Select a cell to try that scenario.</p><div id=matrix></div><br><small id=total></small></section>
 </div>
+<section id="lifetime">
+<div class=row style="flex-wrap:wrap"><span class=cap>Single inspector &nbsp; / &nbsp; Monte Carlo</span><a href="#tools">↑ Target simulator</a></div>
+<h1 style="font-size:clamp(24px,3vw,34px)">How many inspections before retirement?</h1>
+<p>Compare one spacecraft at a time on the same 500 randomized mission histories. Each starts at a random longitude and stays near its last customer. A repeat inspection counts as another visit.</p>
+<form id=lf>
+<div class=fields id=inputs>
+<label>Service life (years)<input type=number id=years min=1 max=15 value=5></label>
+<label>Requests per year<input type=number id=rate min=1 max=60 value=12></label>
+<label>Completion deadline (days)<input type=number id=deadline min=5 max=180 value=30></label>
+<label>Inspection block (days)<input type=number id=block min=1 max=30 value=1></label>
+<label>Wet mass (kg)<input type=number id=wet min=20 max=1000 value=100></label>
+<label>Total propellant (kg)<input type=number id=loadkg min=0 max=600 step=any value=20></label>
+<label>Stationkeeping (m/s per year)<input type=number id=sk min=0 max=150 step=any value=50></label>
+<label>Hybrid chemical share (%)<input type=number id=split min=0 max=100 value=70></label>
+<label>Chemical Isp (s)<input type=number id=ci min=100 max=450 value=220></label>
+<label>Electric Isp (s)<input type=number id=ei min=500 max=4000 value=1400></label>
+<label>Electric thrust (mN)<input type=number id=thrust min=1 max=500 value=39></label>
+<label>Electric duty cycle (%)<input type=number id=duty min=1 max=100 value=70></label>
+</div>
+<p style="margin-top:14px;font-size:14px" id=shared></p>
+<div class=row style="flex-wrap:wrap"><button class=go type=submit>Run 500 histories</button><button type=button id=again>New random seed</button><button type=button id=resetLife>Reset lifetime inputs</button><small id=runmsg role=status></small></div>
+</form>
+<div id=results>
+<hr>
+<div id=cards></div>
+<div class=grid id=graphs>
+<div><h2>Completed visits over time</h2><p>Median and middle 80% of histories</p><canvas id=historyPlot aria-label="Cumulative visits by propulsion system"></canvas></div>
+<div><h2>How much does the deadline matter?</h2><p>Median visits · full deadline booked for each job</p><canvas id=tradePlot aria-label="Median visits versus service deadline"></canvas></div>
+</div>
+<div id=legendLife class=legend></div>
+<hr>
+<h2>How should a hybrid inspector split its propellant?</h2><p id=splitNote></p><div id=splits></div><hr><h2>What limits the mission?</h2>
+<p id=explain></p>
+<div style="overflow:auto"><table style="width:100%"><thead><tr><th>Propulsion</th><th>Completed</th><th>Busy</th><th>Too slow</th><th>Fuel / reserve</th><th>Past end</th><th>Δv spent</th></tr></thead><tbody id=loss></tbody></table></div>
+<small>Mean counts per history. Δv includes stationkeeping and successful visits. Fuel includes requests after loss of stationkeeping capability.</small>
+</div>
+<details style="margin-top:18px"><summary>Assumptions, propulsion references &amp; limits</summary>
+<p><b>Scope.</b> One inspector already in GEO. Lifetime settings are independent of the target simulator except for proximity Δv, correction percentage and protected reserve. Each trial draws Poisson arrivals, uniformly sampling the 230 modeled telecom targets with replacement. No waiting list, simultaneous service or return to base. The first feasible request is accepted. The service life setting is a maximum. Spending the remaining operational fuel can end service early, with the protected reserve left untouched. Each booking uses the full deadline to minimize drift Δv, including the inspection block for approach, observations and separation. A looser deadline can reduce throughput.</p>
+<p><b>Transfers.</b> Chemical propulsion uses the four-burn solution above, sampled at 0.25° intervals with linear interpolation. A 4 N effective cluster must deliver the required impulse within the available time. This is a burn-time check, not a finite-burn trajectory. Each visit pays the destination inclination and eccentricity allowance, with the next transfer starting from a circular equatorial approximation at the new longitude. The correction percentage applies to transfer and matching. Departure to local safe separation is included in the proximity allowance.</p>
+<p><b>Electric propulsion.</b> A linearized circular drift model accelerates, coasts and brakes. Solve |Δλ| = 3n u(T − u/a)/v for the smaller velocity increment u, where n is GEO mean motion, v is circular speed, a is duty-adjusted thrust divided by current mass and T is available transfer time. The two ramps cost 2u. Time for matching, corrections and stationkeeping is deducted. An impossible ramp or insufficient inspection thrust rejects the request. The all-electric case assumes fully steerable thrust for close operations. Plume limits, impulse resolution, safe aborts and navigation errors remain unverified.</p>
+<p><b>Propellant.</b> Rocket-equation withdrawals update vehicle mass. Stationkeeping accrues throughout the service period, including idle time. Hybrid vehicles spend electric propellant on transfers, stationkeeping and protected reserve, chemical propellant on proximity operations. Tanks cannot cross-feed. The initial Δv displayed for a hybrid vehicle assumes electric then chemical depletion, before reserve. Designs share total wet mass and propellant mass. Differences in dry hardware, arrays, tankage and thruster wear are excluded. The model does not simulate customer outages, collisions, launch, disposal trajectories or reliability failures.</p>
+<p><b>Reference points.</b> <a href="https://www.space-propulsion.com/spacecraft-propulsion/hydrazine-thrusters/1n-hydrazine-thruster.html">1 N hydrazine thruster</a> and <a href="https://www.busek.com/s/BHT_600_v11.pdf">Busek BHT-600</a>. The nominal 39 mN electric example requires a roughly 600 W class system. Power availability, 70% duty and 50 m/s annual stationkeeping are scenario assumptions. Changing thrust or Isp does not resize hardware. The default 20 m/s close-operations budget is a sensitivity case between <a href="https://citeseerx.ist.psu.edu/document?doi=80ef009312fdca98ba2fd31368fcb2049ca781ce&repid=rep1&type=pdf">Geller et al.</a> and <a href="https://seari.mit.edu/documents/theses/SM_RICHARDS.pdf">Richards</a>. Intervals describe random demand and starting position only.</p></details>
+</section>
 <details id=pipelineBox style="margin-bottom:16px"><summary>Planned GEO missions · 12 projects</summary><p>Select a spacecraft to see its sources. Dates and slots are provisional. Shared program costs appear on both rows. A generic range is a telecom construction benchmark.</p><div style="overflow:auto"><table><thead><tr><th>Mission</th><th>Slot</th><th>Operator guidance</th><th>Financial context</th><th>Evidence</th></tr></thead><tbody id=pipeline></tbody></table></div></details><details><summary>Orbit data, equations &amp; limitations</summary>
 <p><b>Snapshot.</b> Longitudes at 00:00 UTC on 25 December 2026 from <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=geo&amp;FORMAT=CSV">CelesTrak GEO general perturbations data</a>, propagated with SGP4 and rotated by Greenwich mean sidereal time (UT1 ≈ UTC). Inclination and eccentricity are catalog mean elements at their individual epochs. Coastlines from <a href="https://www.naturalearthdata.com/">Natural Earth</a>.</p>
 <p><b>Scope.</b> All 550 CelesTrak GEO group entries plus 11 additional <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=active&amp;FORMAT=CSV">active catalog</a> objects within 0.002 rev/day of 1.002738 and e &lt; 0.01. Includes inclined geosynchronous and drifting objects. No guarantee of operational status, access or public coverage of classified missions. Latitude is geocentric. The map shows longitude only. The inner purple ring separates catalog-only entries visually and does not encode altitude. The telecom filter uses selected name families and can miss or misclassify spacecraft.</p>
@@ -47,7 +95,7 @@
 <p><b>Planned missions.</b> Selected orders or construction programs with near-term operator guidance. Dates may slip. Only four reported slots are mapped and modeled as circular equatorial GEO. Unassigned missions remain in the selector. This scenario is separate from today's fleet and makes no assumptions about retirement of existing vehicles.</p>
 <p><b>Transfer.</b> The inspector starts in a circular equatorial orbit at R = 42,164 km. Each target is held at its snapshot longitude. Two half-ellipses connect GEO to a circular drift orbit of radius r and back. In sidereal periods, each half takes h = ½[(1 + r/R)/2]³ᐟ². For duration D, solve 1 − 2h + (D − 2h)[(R/r)³ᐟ² − 1] = signed longitude gap in turns. The solver checks the closest inspector in each direction for an evenly spaced fleet, then picks the cheaper of those two routes. Lower orbits gain longitude eastward. Higher orbits drift west.</p>
 <p>The four instantaneous burns cost 2(|vₜ(R) − v꜀(R)| + |vₜ(r) − v꜀(r)|) by vis-viva with μ = 398600.4418 km³/s². A separate approximate matching allowance adds 2v꜀ sin(i/2) + e v꜀. This is a planning estimate, not a solved 3D intercept. The animation uses Kepler’s equation, exaggerating radial offsets for readability.</p>
-<p><b>Vehicle.</b> Δv = g₀ Isp ln(wet / dry), g₀ = 9.80665 m/s². The reserve is withheld on each vehicle. Needed propellant covers the one-way estimate alone. High Isp alone cannot represent low-thrust propulsion. Finite thrust, power, perturbations, station keeping, conjunction screening, proximity operations, return and disposal are outside the model. No slot or approach authorization is implied.</p>
+<p><b>Vehicle.</b> Δv = g₀ Isp ln(wet / dry), g₀ = 9.80665 m/s². The reserve is withheld on each vehicle. The target simulator adds the correction percentage to transfer and matching, then a fixed allowance for approach, inspection and safe separation. The arrival slider only controls travel time. High Isp alone cannot represent low-thrust propulsion. The single-visit calculation excludes thrust limits, perturbations, stationkeeping, conjunction screening, return and disposal. The lifetime section adds thrust checks and stationkeeping. No slot or approach authorization is implied.</p>
 <p><b>Coverage.</b> Each request starts from the same fresh fleet with the first vehicle at the chosen longitude. Percentages measure individual requests within budget, without simultaneous missions, downtime or repositioning. Changing fleet count re-spaces every vehicle around the ring and can make a particular target harder to reach.</p></details>
 </main>
 <script>
@@ -64,10 +112,10 @@ function transfer(gap,days){
  const b1=V*Math.abs(Math.sqrt(2-1/a)-1),b2=V*Math.abs(Math.sqrt(2/r-1/a)-1/Math.sqrt(r));
  return {gap,r,a,h,D,b1,b2,dv:2*(b1+b2)}
 }
-function plan(t,n,d){
+let proximity=20,correction=10;function plan(t,n,d){
  const step=360/n,east=((t[2]-origin)%step+step)%step;
  const x=transfer(east,d),y=transfer(east-step,d),p=x.dv<y.dv?x:y;
- p.from=wrap(t[2]-p.gap);p.match=V*(2*Math.sin(t[3]*tau/720)+t[4]);p.cost=p.dv+p.match;return p
+ p.from=wrap(t[2]-p.gap);p.match=V*(2*Math.sin(t[3]*tau/720)+t[4]);p.cost=(p.dv+p.match)*(1+correction/100)+proximity;return p
 }
 function position(p,f){
  let {D,h,a,r}=p,t=D*f,q=r**-1.5;
@@ -154,7 +202,7 @@ function profile(){
  $('share').href='?sat='+t[1]+'&start='+origin+'&group='+mode;
 }
 function distribution(N,D){
- const key=[origin,N,D].join('/');
+ const key=[origin,N,D,proximity,correction].join('/');
  if(!cache.has(key)){
   if(cache.size>450)cache.clear();
   cache.set(key,eligible.map(s=>plan(s,N,D).cost).sort((a,b)=>a-b))
@@ -217,9 +265,10 @@ function curve(){
  $('soon').textContent=!valid?'Check vehicle inputs.':i<0?'Over budget through day 180.':'Earliest affordable arrival in the 3–180 day scan: '+(i+3)+' days.'
 }
 function update(){
+ proximity=Math.max(0,Math.min(500,+$('prox').value));correction=Math.max(0,Math.min(100,+$('margin').value));
  [origin,n,d]=['start','count','days'].map(k=>+$(k).value);const next=sats[+$('target').value];if(next!==t){pause();$('scrub').value=0}t=next;p=t[6]?plan(t,n,d):{r:1};
  const [m,f,I,res]=['mass','fuel','isp','reserve'].map(k=>$(k).valueAsNumber);
- valid=m>=1&&m<=50000&&f>=0&&f<m&&I>=10&&I<=5000&&res>=0&&res<=5000;
+ valid=["prox","margin","reserve"].every(id=>Number.isFinite($(id).valueAsNumber)&&$(id).checkValidity())&&m>=1&&m<=50000&&f>=0&&f<m&&I>=10&&I<=5000&&res>=0&&res<=5000;
  B=valid?9.80665*I*Math.log(m/(m-f))-res:NaN;
  const coverage=(N,D)=>distribution(N,D).filter(x=>x<=B).length;
  const set=(id,v)=>$(id).textContent=v;
@@ -227,7 +276,7 @@ function update(){
  set('daysOut',d+' days');set('countOut',n+' × '+(360/n).toFixed(1)+'° spacing');set('startOut',lon(origin));
  set('cost',t[6]?fmt(p.cost):'—');set('budget',valid?fmt(Math.max(0,B)):'—');set('used',valid?(-m*Math.expm1(-p.cost/(9.80665*I))).toFixed(2)+' kg':'—');
  set('reach',valid?coverage(n,d)+' / '+eligible.length:'—');set('status',!valid?'Check inputs':B<0?'Reserve exceeds Δv':p.cost<=B?'Within budget':'Over budget');$('status').className=p.cost<=B?'mint':'gold';
- set('note',valid&&t[6]?'Four burns: '+[p.b1,p.b2,p.b2,p.b1].map(v=>v.toFixed(2)).join(' + ')+' m/s. Inclination & eccentricity allowance: '+fmt(p.match)+'. Excludes close approach and return.':'Enter values in range. Propellant must be less than wet mass.');
+ set('note',valid&&t[6]?'Four burns: '+[p.b1,p.b2,p.b2,p.b1].map(v=>v.toFixed(2)).join(' + ')+' m/s. Inclination & eccentricity allowance: '+fmt(p.match)+'. Add '+correction+'% for corrections and '+proximity+' m/s for proximity operations. Arrival time excludes inspection. No return to base.':'Enter values in range. Propellant must be less than wet mass.');
  if(!t[6]){set('used','—');set('cost','—');set('status','Catalog only');set('note','Coverage below uses the eligible subset only.')}
  set('total',valid?'Selected fleet: '+(n*m).toLocaleString()+' kg wet · '+(n*f).toLocaleString()+' kg propellant. Each request is independent.':'Invalid vehicle.');
  const ds=[3,7,14,30,90,180],ns=[...new Set([1,2,3,4,6,12,24,n])].sort((a,b)=>a-b);
@@ -273,7 +322,7 @@ for(const s of upcoming){
  const b=document.createElement('a');b.href=s[9].url;b.textContent='Source ↗';b.target='_blank';b.rel='noopener';tr.insertCell().append(b)
 }
 $('pipelineBox').open=mode==='future';
-for(let el of document.querySelectorAll('input:not(#search),#target'))el.oninput=()=>{pause();if(el.id==='scrub')orbit();else if(el.id==='target')selectIndex(+el.value);else update()};
+for(let el of document.querySelectorAll('aside input,#scrub,#target'))el.oninput=()=>{pause();if(el.id==='scrub')orbit();else if(el.id==='target')selectIndex(+el.value);else update()};
 $('shuffle').onclick=()=>{$('start').value=Math.random()*360-180;update()};
 $('random').onclick=()=>{selectIndex((+$('target').value+1+Math.floor(Math.random()*(sats.length-1)))%sats.length)};
 $('curve').onclick=e=>{if(!t[6])return;$('days').value=curveX(e.offsetX);update()};
@@ -290,4 +339,151 @@ $('orbit').onclick=e=>{const arr=hits(e);$('neighbors').replaceChildren();if(arr
  selectIndex(arr[0]);if(arr.length>1)for(const i of arr){let el=document.createElement('button');el.textContent=sats[i][0];el.onclick=()=>selectIndex(i);$('neighbors').append(el)}
  }};
 window.onresize=()=>{orbit();curve()};const seed=new URLSearchParams(location.search).get('start');if(seed!==null&&Math.abs(+seed)<=180){$('start').value=seed;update()}else $('shuffle').click()
+function simulate(c,targets,transfer,V,period,tau){
+ const {years,rate,deadline,block,wet,loadkg,sk,split,ci,ei,thrust,duty,prox,margin,reserve}=c;
+ const trials=500,horizon=years*365.25,days=[...new Set([7,14,30,60,90,180,deadline])].filter(x=>x>block).sort((a,b)=>a-b);
+ const day=86400,annual=sk/365.25,factor=1+margin/100,chem=ci*9.80665,ep=ei*9.80665,force=thrust*.001*duty/100;
+ let seed=c.seed;
+ function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return (seed+.5)/4294967296}
+ const streams=Array.from({length:trials},()=>{
+  let at=0,jobs=[],pos=random()*360-180;
+  while((at-=Math.log(random())*365.25/rate)<horizon)jobs.push([at,targets[Math.floor(random()*targets.length)]]);
+  return {pos,jobs}
+ });
+ const output=[];
+ for(const due of days){
+  const duration=due-block,table=Array.from({length:1441},(_,i)=>transfer(i/4-180,duration).dv);
+  const cases=[];
+  const configs=[[0,0],[1,split],[2,0]];
+  if(due===deadline)for(let share=0;share<=100;share+=10)configs.push([1,share]);
+  for(const [mode,share] of configs){
+   const drive=mode?ep:chem,close=mode===2?ep:chem;
+   const tank2=mode===1?loadkg*share/100:0,tank1=loadkg-tank2;
+   const capacity=drive*Math.log(wet/(wet-tank1))+close*Math.log((wet-tank1)/(wet-loadkg));
+   const stats=[0,0,0,0,0,0],hist=Array.from({length:years*4+1},()=>[]),uniq=[],final=[];
+   for(const stream of streams){
+    let mass=wet,main=tank1,rcs=tank2,free=0,x=stream.pos,count=0,spent=0,retired=false;
+    const seen=new Set(),dates=[];
+    function keep(dt){
+     if(retired||dt<=0)return;
+     let max=Math.max(0,drive*Math.log(mass/(mass-main))-reserve);
+     let need=annual*dt,actual=Math.min(max,need);
+     if(mode&&force*day/mass<annual)actual=0;
+     if(actual+1e-8<need)retired=true;
+     let used=-mass*Math.expm1(-actual/drive);
+     mass-=used;main-=used;spent+=actual
+    }
+    for(const [at,s] of stream.jobs){
+     if(at<free){stats[1]++;continue}
+     keep(at-free);free=at;
+     if(retired){stats[3]++;continue}
+     if(at+due>horizon){stats[4]++;continue}
+     const gap=((s[2]-x+540)%360)-180,match=V*(2*Math.sin(s[3]*tau/720)+s[4]);
+     const a=(mode?force:4)*day/mass,b=(mode===2?force:4)*day/mass;
+     if(prox>b*block){stats[2]++;continue}
+     let dv;
+     if(mode===0){
+      let k=(gap+180)*4,i=Math.min(1439,Math.floor(k));
+      dv=(table[i]+(k-i)*(table[i+1]-table[i])+match)*factor+annual*due;
+      if(dv>duration*a){stats[2]++;continue}
+     }else{
+      const base=match*factor+annual*due,T=duration-base/a;
+      const A=Math.abs(gap)*period*V/1080;
+      // Reserve coast time for the entire correction impulse.
+      const disc=T*T-4*(2*factor-1)*A/a;
+      if(T<=0||disc<0){stats[2]++;continue}
+      const u=2*A/(T+Math.sqrt(disc));
+      dv=base+2*u*factor
+     }
+     const m1=-mass*Math.expm1(-dv/drive),m2=-(mass-m1)*Math.expm1(-prox/close);
+     const balance=main-m1-(mode===1?0:m2),after=mass-m1-m2;
+     if((mode===1&&m2>rcs+1e-9)||balance+1e-9< -after*Math.expm1(-reserve/drive)){stats[3]++;continue}
+     mass=after;main=balance;if(mode===1)rcs-=m2;
+     free=at+due;spent+=dv+prox;count++;x=s[2];
+     if(due===deadline){dates.push(free);seen.add(s[1])}
+    }
+    final.push(count);
+    if(due===deadline){
+     keep(horizon-free);stats[0]+=count;stats[5]+=spent;uniq.push(seen.size);
+     let j=0;hist.forEach((arr,i)=>{while(j<count&&dates[j]<=i*365.25/4)j++;arr.push(j)})
+    }
+   }
+   function quant(arr){arr.sort((a,b)=>a-b);return [arr[49],(arr[249]+arr[250])/2,arr[449]]}
+   cases.push({share,capacity,range:quant(final),hist:due===deadline?hist.map(quant):[],unique:due===deadline?quant(uniq)[1]:0,stats:stats.map(v=>v/trials)})
+  }
+  output.push({due,cases})
+ }
+ return output
+}
+const hues=[gold,mint,'#bea4ff'],names=['Chemical','Hybrid','Electric · idealized'];
+let last=null,worker=null,trialSeed=20261225,delay;
+const ids=['years','rate','deadline','block','wet','loadkg','sk','split','ci','ei','thrust','duty','prox','margin','reserve'];
+function chart(id,lines,labels,band){
+ const [g,w,h]=setup(id),left=32,bottom=h-30,right=w-18,top=18;
+ const max=Math.max(4,...lines.flat().map(q=>q[2])),step=Math.ceil(max/4);
+ const X=i=>left+(right-left)*i/(lines[0].length-1),Y=v=>bottom-(bottom-top)*v/(4*step);
+ g.font='11px monospace';g.fillStyle=muted;g.textAlign='right';
+ for(let j=0;j<=4;j++){let y=Y(j*step);g.fillText(j*step,left-7,y+4);g.strokeStyle='#2a3d52';g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke()}
+ g.textAlign='center';
+ labels.forEach((l,i)=>{if(l)g.fillText(l,X(i),bottom+20)});
+ lines.forEach((points,k)=>{
+  if(band){
+   g.beginPath();points.forEach((q,i)=>g.lineTo(X(i),Y(q[2])));
+   for(let i=points.length-1;i>=0;i--)g.lineTo(X(i),Y(points[i][0]));
+   g.closePath();g.fillStyle=hues[k]+'24';g.fill()
+  }
+  g.beginPath();g.setLineDash(k===2?[5,4]:[]);points.forEach((q,i)=>g.lineTo(X(i),Y(q[1])));
+  g.lineWidth=2.5;g.strokeStyle=hues[k];g.stroke();g.setLineDash([]);
+  if(!band)points.forEach((q,i)=>{g.beginPath();g.arc(X(i),Y(q[1]),3.6,0,tau);g.fillStyle=hues[k];g.fill()})
+ });
+}
+function drawLife(){
+ if(!last||$('results').hidden)return;
+ const {data,c,rows}=last;
+ chart('historyPlot',rows.map(r=>r.hist),rows[0].hist.map((v,i)=>i===0?'0':i===4*c.years||i%(4*Math.ceil(c.years/5))===0?i/4+'y':''),true);
+ chart('tradePlot',names.map((v,k)=>data.map(r=>[0,r.cases[k].range[1],r.cases[k].range[1]])),data.map(r=>r.due+'d'),false)
+}
+function showLife(c,data){
+ const selected=data.find(r=>r.due===c.deadline).cases,rows=selected.slice(0,3);
+ const sweep=selected.slice(3),peak=Math.max(1,...sweep.map(r=>r.range[1]));
+ $('splits').replaceChildren();
+ for(const r of sweep){
+  const el=document.createElement('button');el.type='button';
+  el.setAttribute('aria-label',r.share+'% chemical, '+r.range[1]+' visits');
+  el.innerHTML='<span>'+r.range[1]+'</span><i style="height:'+Math.max(2,100*r.range[1]/peak)+'px;background:'+(r.share===c.split?gold:mint)+'"></i><small>'+r.share+'%</small>';
+  el.onclick=()=>{$('split').value=r.share;queueLife(true)};
+  $('splits').append(el)
+ }
+ $('splitNote').textContent='Median completed visits by chemical share of total propellant. Select a bar to apply that split. At 100% there is no electric propellant for the hybrid drive.';
+ last={c,data,rows};$('results').hidden=false;
+ $('runmsg').textContent='500 histories · seed '+c.seed;
+ $('cards').innerHTML=rows.map((r,i)=>'<article style="border-color:'+hues[i]+'"><strong style="color:'+hues[i]+'">'+names[i]+'</strong><div><b>'+r.range[1]+'</b> median visits</div><small>P10–P90 '+r.range[0]+'–'+r.range[2]+' · '+r.unique+' median unique targets</small><small>Initial Δv ≈ '+Math.round(r.capacity).toLocaleString()+' m/s</small></article>').join('');
+ $('legendLife').innerHTML=names.map((v,i)=>'<span style="color:'+hues[i]+'">'+(i===2?'┄ ':'━ ')+v+'</span>').join('');
+ $('loss').innerHTML=rows.map((r,i)=>'<tr><td style="color:'+hues[i]+'">'+names[i]+'</td>'+r.stats.map((x,j)=>'<td>'+x.toFixed(1)+(j===5?' m/s':'')+'</td>').join('')+'</tr>').join('');
+ $('explain').textContent='Average of '+rows[0].stats.slice(0,5).reduce((a,b)=>a+b,0).toFixed(1)+' requests in '+c.years+' years. Each accepted job occupies '+c.deadline+' days, including '+c.block+' for inspection. Hybrid starts with '+(c.loadkg*c.split/100).toFixed(1)+' kg chemical and '+(c.loadkg*(1-c.split/100)).toFixed(1)+' kg electric propellant.';
+ drawLife()
+}
+function queueLife(now=false){
+ clearTimeout(delay);if(worker)worker.terminate();
+ const c={seed:trialSeed};ids.forEach(k=>c[k]=$(k).valueAsNumber);
+ $('shared').innerHTML='Shared with the <a href="#prox">target simulator</a> · '+[c.prox+' m/s proximity per visit',c.margin+'% corrections',c.reserve+' m/s protected reserve'].join(' · ');
+ $('results').hidden=true;
+ const issue=ids.find(k=>!Number.isFinite(c[k])||!$(k).checkValidity());
+ if(issue||c.wet<=c.loadkg||c.deadline-c.block<3){
+  $('runmsg').textContent=issue?'Check '+$(issue).parentNode.textContent.trim()+' range.':c.wet<=c.loadkg?'Propellant must be below wet mass.':'Allow at least 3 days for travel.';return
+ }
+ $('runmsg').textContent='Running simulations…';
+ delay=setTimeout(()=>{
+  const url=URL.createObjectURL(new Blob(['const tau=2*Math.PI,R=42164,V=Math.sqrt(398600.4418/R)*1000,period=tau*R*1000/V/86400;',transfer.toString(),simulate.toString(),'onmessage=e=>postMessage(simulate(e.data.c,e.data.targets,transfer,V,period,tau))'],{type:'text/javascript'}));
+  worker=new Worker(url);URL.revokeObjectURL(url);
+  worker.onmessage=e=>{showLife(c,e.data);worker.terminate()};
+  worker.onerror=()=>{$('runmsg').textContent='Simulation failed. Reload and try again.'};
+  worker.postMessage({c,targets:catalog.filter(s=>s[6]&&telecom(s))})
+ },now?0:280)
+}
+$('lf').oninput=()=>queueLife();$('lf').onsubmit=e=>{e.preventDefault();queueLife(true)};
+$('again').onclick=()=>{trialSeed=Math.floor(Math.random()*4294967296);queueLife(true)};
+$('resetLife').onclick=()=>{$('lf').reset();trialSeed=20261225;queueLife(true)};
+for(const id of ['prox','margin','reserve'])$(id).addEventListener('input',()=>queueLife());
+window.addEventListener('resize',drawLife);queueLife(true)
 </script></html>
