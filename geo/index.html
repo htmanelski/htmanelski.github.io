@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>GEO rendezvous lab · Henry Manelski</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080f18;color:#edf4fd;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;--a:#65ead2;--b:#ffc16b;--m:#a1b3c7;--l:#253546}main{max-width:1220px;margin:auto;padding:24px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{border-bottom:1px solid var(--l);padding-bottom:15px}a,output,.mint{color:var(--a)}a{text-decoration:none}a:hover{text-decoration:underline}h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.05em;margin:18px 0 2px}p{margin:4px 0 16px;color:var(--m)}small,nav,.cap{color:var(--m);font:12px/1.5 ui-monospace,monospace}.cap{text-transform:uppercase;letter-spacing:.12em}section,aside,details{background:#101b29;border:1px solid var(--l);border-radius:15px;padding:20px;min-width:0}.grid{display:grid;grid-template-columns:1.42fr 1fr;gap:16px}.map{background:radial-gradient(ellipse at center,#122c43,#0b1522 68%);position:relative;display:flex;flex-direction:column}canvas{display:block;width:100%;min-width:0}#orbit{height:clamp(345px,41vw,500px);margin:auto;touch-action:pan-y}button,select,input[type=number]{border:1px solid #374e64;border-radius:7px;padding:8px;background:#172739;color:inherit;font:inherit;min-width:0}select{flex:1;width:100%}button,select,input[type=range],summary{cursor:pointer}button:hover{border-color:var(--a)}button{font-size:13px}input[type=range]{accent-color:var(--a);width:100%;margin:8px 0;min-width:0}label{font-size:14px;display:block}input[type=number]{display:block;width:100%;margin-top:4px}hr{border:none;border-top:1px solid var(--l);margin:15px 0}.fields,.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.fields label{color:var(--m);font-size:12px}.stats b{font-weight:550;font-size:clamp(19px,2.2vw,28px);display:block;letter-spacing:-.04em}.stats{margin:10px 0}.gold{color:var(--b)}#tip{display:none;position:absolute;background:#20354b;padding:6px 9px;border-radius:6px;font-size:12px;pointer-events:none}.legend{display:flex;gap:14px;justify-content:center;font-size:12px;flex-wrap:wrap;color:var(--m)}#clock{white-space:nowrap}h2{font-size:18px;letter-spacing:-.03em;margin:0 0 4px}.charts{margin:16px 0;grid-template-columns:1fr 1fr}.charts p{font-size:13px}#curve{height:210px;cursor:crosshair}#matrix{display:grid;grid-template-columns:40px repeat(6,1fr);gap:4px;align-items:center;font-size:11px;text-align:center;color:var(--m)}#matrix button{padding:7px 0;font-size:12px;border:1px solid transparent}#matrix button:hover,#matrix .sel{border-color:white}details{font-size:14px}details p{max-width:950px;margin:12px 0}#play{min-width:74px}#note{line-height:1.6}#info{display:block;margin:6px 0;min-height:18px}#summary{font-size:13px;color:var(--m)}@media(max-width:820px){.grid{grid-template-columns:1fr}main{padding:12px}section,aside,details{padding:14px}#orbit{height:min(102vw,480px)}nav{font-size:10px}.legend{gap:8px}}
+</style>
+<main>
+<nav><a href="/">← Henry Manelski</a><span>ORBITAL MECHANICS &nbsp; / &nbsp; GEO</span></nav>
+<h1>GEO rendezvous lab</h1>
+<p>How quickly could an inspection satellite reach a telecom spacecraft? Pick a target on the ring or from the list.</p>
+<div class=grid>
+<section class=map>
+<header><span class=cap>North pole · Earth-fixed</span><small>25 Dec 2026 UTC</small></header>
+<canvas id=orbit aria-label="GEO longitude map with animated transfer"></canvas><div id=tip></div>
+<div class=legend><span>● Telecom</span><span class=mint>◆ Inspector</span><span class=gold>◎ Target</span><span>Altitude offset ×<span id=scale></span></span></div>
+<hr><div class=row><button id=play>▶ Play</button><input id=scrub aria-label="Transfer progress" type=range min=0 max=1000 value=0><small id=clock></small></div>
+<div id=summary></div>
+</section>
+<aside>
+<div class=row><select aria-label="Target satellite" id=target></select><button id=random>Shuffle target</button></div>
+<small id=info></small><hr>
+<label class=row>Arrival time <output id=daysOut></output></label><input id=days aria-label="Arrival days" type=range min=3 max=180 value=7>
+<label class=row>Inspectors in orbit <output id=countOut></output></label><input id=count aria-label="Fleet size" type=range min=1 max=24 value=1>
+<label class=row>First inspector <output id=startOut></output><button id=shuffle>Randomize</button></label><input id=start aria-label="Fleet start longitude" type=range min=-180 max=180 step=.1>
+<div class=fields>
+<label>Wet mass / vehicle (kg)<input id=mass type=number min=1 max=50000 value=100></label>
+<label>Propellant on board (kg)<input id=fuel type=number min=0 max=49999 step=any value=5></label>
+<label>Specific impulse (s)<input id=isp type=number min=10 max=5000 value=230></label>
+<label>Protected reserve (m/s)<input id=reserve type=number min=0 max=5000 value=50></label>
+</div>
+<hr><div class=row><span class=cap>One-way estimate</span><strong id=status></strong></div>
+<div class=stats aria-live=polite>
+<div><small>Required Δv</small><b class=mint id=cost></b></div><div><small>Propellant needed</small><b id=used></b></div>
+<div><small>Spendable Δv</small><b id=budget></b></div><div><small>Targets within budget</small><b id=reach></b></div></div>
+<small id=note></small>
+</aside></div>
+<div class="charts grid">
+<section><h2>What does a faster arrival cost?</h2><p>Selected target · click the curve to change arrival time.</p><canvas id=curve aria-label="Required delta-v versus days, logarithmic axes"></canvas><small id=soon></small></section>
+<section><h2>What share of targets can you reach?</h2><p>Rows show inspector count. Select a cell to try that scenario.</p><div id=matrix></div><br><small id=total></small></section>
+</div>
+<details><summary>Orbit data, equations &amp; limitations</summary>
+<p><b>Snapshot.</b> Longitudes at 00:00 UTC on 25 December 2026 from <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=geo&amp;FORMAT=CSV">CelesTrak GEO general perturbations data</a>, propagated with SGP4 and rotated by Greenwich mean sidereal time (UT1 ≈ UTC). Inclination and eccentricity are catalog mean elements at their individual epochs. Coastlines from <a href="https://www.naturalearthdata.com/">Natural Earth</a>.</p>
+<p>Selected commercial communications families launched since 2011, within 0.0002 rev/day of synchronous mean motion, i ≤ 0.5°, e ≤ 0.002. This is a sample, equally weighted by spacecraft, without verified valuations or operational status. Nearby dots may overlap. Repeated clicks cycle through neighbors.</p>
+<p><b>Transfer.</b> The inspector starts in a circular equatorial orbit at R = 42,164 km. Each target is held at its snapshot longitude. Two half-ellipses connect GEO to a circular drift orbit of radius r and back. In sidereal periods, each half takes h = ½[(1 + r/R)/2]³ᐟ². For duration D, solve 1 − 2h + (D − 2h)[(R/r)³ᐟ² − 1] = signed longitude gap in turns. The solver checks the closest inspector in each direction for an evenly spaced fleet, then picks the cheaper of those two routes. Lower orbits gain longitude eastward. Higher orbits drift west.</p>
+<p>The four instantaneous burns cost 2(|vₜ(R) − v꜀(R)| + |vₜ(r) − v꜀(r)|) by vis-viva with μ = 398600.4418 km³/s². A separate approximate matching allowance adds 2v꜀ sin(i/2) + e v꜀. This is a planning estimate, not a solved 3D intercept. The animation uses Kepler’s equation, exaggerating radial offsets for readability.</p>
+<p><b>Vehicle.</b> Δv = g₀ Isp ln(wet / dry), g₀ = 9.80665 m/s². The reserve is withheld on each vehicle. Needed propellant covers the one-way estimate alone. High Isp alone cannot represent low-thrust propulsion. Finite thrust, power, perturbations, station keeping, conjunction screening, proximity operations, return and disposal are outside the model. No slot or approach authorization is implied.</p>
+<p><b>Coverage.</b> Each request starts from the same fresh fleet with the first vehicle at the chosen longitude. Percentages measure individual requests within budget, without simultaneous missions, downtime or repositioning. Changing fleet count re-spaces every vehicle around the ring and can make a particular target harder to reach.</p></details>
+</main>
+<script>
+const sats=[["APSTAR-6C", 43450, 133.961, 0.0303, 0.0003225], ["APSTAR-6D", 45863, 134.03, 0.0487, 0.0002513], ["APSTAR-6E", 55239, 133.989, 0.0128, 0.0003869], ["APSTAR-7", 38107, 76.479, 0.0187, 0.0002777], ["APSTAR-9", 40982, 142.026, 0.0249, 0.000328], ["ARABSAT-5C", 37810, 20.026, 0.0492, 0.0003001], ["ARABSAT-6A", 44186, 30.505, 0.0382, 0.0006402], ["ARABSAT-7B (BADR-8)", 56757, 26.021, 0.0761, 0.0003933], ["ASIASAT 6", 40141, 119.892, 0.0172, 0.0001018], ["ASIASAT 7", 37933, 105.508, 0.0292, 0.0001706], ["ASIASAT 8 (AMOS-7)", 40107, 105.27, 0.0149, 0.0002031], ["ASIASAT 9", 42942, 122.147, 0.0394, 0.0002273], ["ASTRA 1N", 37775, 19.204, 0.0698, 0.0002292], ["ASTRA 1P (SES-24)", 60086, 19.162, 0.0617, 0.0004351], ["ASTRA 2E", 39285, 28.491, 0.0615, 0.0002151], ["ASTRA 2F", 38778, 28.187, 0.0795, 0.0004335], ["ASTRA 2G", 40364, 28.222, 0.055, 0.0001913], ["ASTRA 5B", 39617, 23.511, 0.0465, 0.0003657], ["DIRECTV 14", 40333, -99.234, 0.0157, 3.97e-05], ["DIRECTV 15", 40663, -102.884, 0.0245, 3.65e-05], ["ECHOSTAR 16", 39008, -61.475, 0.0268, 0.0002085], ["ECHOSTAR 17", 38551, -107.084, 0.0179, 0.0001979], ["ECHOSTAR 18", 41592, -61.327, 0.0173, 0.0001939], ["ECHOSTAR 19", 41893, -97.087, 0.0166, 0.0001638], ["ECHOSTAR 23", 42070, -109.876, 0.0168, 0.000196], ["ECHOSTAR 25", 68126, -109.985, 0.0184, 0.0001688], ["EUTELSAT 10B", 54259, 10.053, 0.0606, 5.04e-05], ["EUTELSAT 115 WEST B", 40425, -114.907, 0.0084, 6.36e-05], ["EUTELSAT 117 WEST A", 39122, -116.762, 0.0199, 0.0003098], ["EUTELSAT 117 WEST B", 41589, -116.993, 0.0095, 3.46e-05], ["EUTELSAT 172B", 42741, 171.997, 0.0439, 1.75e-05], ["EUTELSAT 21B", 38992, 21.571, 0.0649, 0.000298], ["EUTELSAT 36D", 59346, 35.85, 0.0192, 2.51e-05], ["EUTELSAT 3B", 39773, 3.073, 0.0596, 0.0003985], ["EUTELSAT 5 WEST B", 44624, -5.002, 0.064, 0.0003446], ["EUTELSAT 53A", 40277, 53.015, 0.0171, 5.71e-05], ["EUTELSAT 65 WEST A", 41382, -65.156, 0.0618, 0.0002813], ["EUTELSAT 7 WEST A", 37816, -7.337, 0.0608, 0.000531], ["EUTELSAT 70B", 39020, 70.48, 0.0641, 0.0003571], ["EUTELSAT 7B", 39163, 15.998, 0.0654, 0.0002404], ["EUTELSAT 7C", 44334, 6.954, 0.0723, 0.0003597], ["EUTELSAT 8 WEST B", 40875, -7.988, 0.0633, 0.0003923], ["EUTELSAT 9B", 41310, 8.998, 0.0331, 0.000507], ["EUTELSAT HOTBIRD 13F", 54048, 13.059, 0.0562, 0.0002166], ["EUTELSAT HOTBIRD 13G", 54225, 12.991, 0.0527, 0.0001837], ["EUTELSAT KONNECT", 45027, 7.21, 0.071, 0.0001734], ["EUTELSAT KONNECT VHTS", 53765, 2.658, 0.059, 0.0003291], ["EUTELSAT QUANTUM", 49056, 47.673, 0.0118, 0.0002721], ["HISPASAT 30W-6", 43228, -29.964, 0.042, 0.0003732], ["HISPASAT 36W-1", 41942, -35.991, 0.0058, 9.37e-05], ["INMARSAT 5-F1", 39476, 62.603, 0.0183, 1.58e-05], ["INMARSAT 5-F2", 40384, -55.023, 0.0172, 9.05e-05], ["INMARSAT 5-F3", 40882, 179.607, 0.0173, 0.0001634], ["INMARSAT 5-F4", 42698, 56.466, 0.0168, 5.88e-05], ["INMARSAT 6-F1", 50319, 83.755, 0.0173, 2.58e-05], ["INMARSAT GX5", 44801, 11.001, 0.0209, 0.0002453], ["INTELSAT 18 (IS-18)", 37834, -179.999, 0.0244, 0.0002334], ["INTELSAT 19 (IS-19)", 38356, 165.992, 0.0088, 0.0002924], ["INTELSAT 20 (IS-20)", 38740, 68.491, 0.0088, 0.0002867], ["INTELSAT 21 (IS-21)", 38749, -57.988, 0.0221, 0.0002372], ["INTELSAT 22 (IS-22)", 38098, 72.085, 0.0348, 0.0001682], ["INTELSAT 23 (IS-23)", 38867, -52.957, 0.0185, 0.0003281], ["INTELSAT 30 (IS-30)", 40271, -95.055, 0.0208, 7.73e-05], ["INTELSAT 31 (IS-31)", 41581, -95.032, 0.0201, 0.0002607], ["INTELSAT 32E (IS-32E)", 41945, -43.175, 0.0141, 8.94e-05], ["INTELSAT 34 (IS-34)", 40874, -55.484, 0.0108, 3.37e-05], ["INTELSAT 35E (IS-35E)", 42818, -34.467, 0.0218, 0.0002338], ["INTELSAT 37E (IS-37E)", 42950, -17.984, 0.0169, 0.0002952], ["INTELSAT 39 (IS-39)", 44476, 61.931, 0.0142, 5.06e-05], ["INTELSAT 40E (IS-40E)", 56174, -90.975, 0.0155, 0.0001869], ["JCSAT-110A (JCSAT-15)", 41903, 110.061, 0.0174, 9.12e-05], ["JCSAT-13", 38331, 123.969, 0.0186, 0.0002308], ["JCSAT-16", 41729, 143.941, 0.0173, 0.0001317], ["JCSAT-18 (KACIFIC 1)", 44868, 149.99, 0.0406, 5.81e-05], ["JCSAT-2B", 41471, 153.986, 0.0176, 0.000125], ["JUPITER 3 (ECHOSTAR 24)", 57479, -95.219, 0.0238, 0.0001026], ["KOREASAT 116", 45920, 116.202, 0.0101, 0.0001195], ["KOREASAT 5A", 42984, 113.144, 0.0089, 0.0001151], ["KOREASAT 6A", 61910, 115.99, 0.0175, 0.0001131], ["KOREASAT 7", 42691, 115.885, 0.0291, 0.000102], ["NILESAT 301", 52817, -6.968, 0.0427, 0.0004756], ["OPTUS 10", 40146, 156.008, 0.133, 0.0001995], ["OPTUS-X (ADS-01)", 62006, 156.394, 0.0187, 0.000272], ["SES-10", 42432, -66.865, 0.014, 0.0002906], ["SES-11 (ECHOSTAR 105)", 42967, -104.916, 0.0183, 0.0002971], ["SES-12", 43488, 94.965, 0.0202, 0.000287], ["SES-14", 43175, -47.495, 0.0195, 0.0001339], ["SES-15", 42709, -129.129, 0.0186, 8.03e-05], ["SES-17", 49332, -67.094, 0.0253, 0.0001278], ["SES-18", 55970, -103.058, 0.0198, 0.0003407], ["SES-19", 55971, -134.896, 0.0126, 0.0001923], ["SES-20", 53960, -103.111, 0.0263, 7.3e-05], ["SES-21", 53961, -130.907, 0.0421, 9.26e-05], ["SES-22", 52933, -138.948, 0.0144, 0.0001177], ["SES-4", 38087, -22.001, 0.017, 0.0002351], ["SES-5", 38652, 4.976, 0.0462, 0.0002338], ["SES-6", 39172, -40.486, 0.0186, 0.0002516], ["SES-8", 39460, 94.991, 0.0152, 8.8e-05], ["SES-9", 41380, 108.288, 0.0126, 3.54e-05], ["SKY MUSTER 1 (NBN1A)", 40940, 140.23, 0.0174, 0.0002042], ["SKY MUSTER 2 (NBN1B)", 41794, 144.79, 0.01, 0.0001848], ["TELSTAR 12V", 41036, -14.984, 0.0179, 0.0002697], ["TELSTAR 18V", 43611, 137.982, 0.0166, 0.0002432], ["TELSTAR 19V", 43562, -62.978, 0.0015, 0.0002733], ["THOR 7", 40613, -0.652, 0.0175, 0.0002794], ["TURKSAT 4A", 39522, 41.956, 0.0567, 0.0005305], ["TURKSAT 4B", 40984, 49.959, 0.0178, 0.0002292], ["TURKSAT 5A", 47306, 30.92, 0.0242, 3.41e-05], ["TURKSAT 5B", 50212, 41.98, 0.0718, 0.000513], ["TURKSAT 6A", 60233, 41.97, 0.0351, 0.0004956], ["VIASAT-1", 37843, -115.079, 0.0086, 0.000233], ["VIASAT-2", 42740, -69.884, 0.018, 4.59e-05], ["VIASAT-3 F1", 56370, -88.946, 0.0257, 8.13e-05], ["VIASAT-3 F2", 66454, -78.962, 0.0161, 7.06e-05]], land=new Path2D('M91,-17 91,-22 90,-26 91,-22 91,-17 92,-13 92,-8 91,-12 91,-17ZM-50,62 -56,60 -60,57 -63,54 -58,57 -54,59 -49,58 -50,62ZM3,-52 2,-56 0,-60 3,-64 6,-61 5,-57 5,-52ZM35,0 39,-2 34,-3 38,-6 42,-2 45,1 49,4 53,3 55,-1 57,-5 61,-9 57,-10 54,-13 51,-10 45,-10 45,-15 48,-18 45,-21 48,-26 49,-30 51,-35 55,-32 57,-28 60,-25 65,-22 60,-26 62,-30 59,-34 64,-32 65,-27 69,-24 73,-21 77,-19 81,-17 84,-13 88,-15 87,-11 86,-6 86,-1 87,4 87,9 90,12 94,10 95,6 94,1 93,-4 96,-7 96,-12 98,-16 97,-20 96,-24 94,-28 93,-32 91,-36 90,-40 88,-44 86,-48 85,-52 82,-56 79,-60 77,-64 74,-67 71,-71 66,-75 62,-78 58,-81 62,-78 66,-76 70,-71 74,-67 77,-63 80,-60 83,-56 85,-52 88,-48 90,-44 92,-40 93,-36 95,-32 96,-28 95,-32 96,-28 97,-24 98,-19 99,-15 98,-19 98,-14 98,-9 97,-4 97,1 96,6 96,11 95,15 93,19 92,23 88,27 85,30 82,33 78,34 83,33 87,31 84,34 81,37 77,38 73,40 69,42 65,43 61,42 58,39 55,36 50,38 44,38 39,37 35,39 30,40 26,41 24,45 22,49 20,53 15,56 18,53 20,49 16,48 12,47 13,43 8,40 13,38 9,36 10,32 13,29 18,29 22,27 25,24 27,20 31,18 34,15 35,11 37,6 32,4 35,1ZM26,12 30,10 33,7 34,12 32,16 28,15ZM29,-2 30,-6 31,-11 34,-15 35,-19 37,-15 40,-19 43,-15 41,-11 37,-12 35,-8 34,-3 31,0ZM-28,-18 -24,-19 -22,-15 -21,-11 -24,-16 -28,-18ZM-22,7 -26,9 -25,14 -23,18 -25,22 -21,24 -16,26 -13,30 -10,33 -7,36 -3,34 0,42 -1,46 -5,47 -9,48 -13,49 -16,53 -20,55 -25,58 -24,52 -21,49 -17,48 -12,44 -17,46 -22,45 -27,44 -32,41 -41,41 -38,44 -40,48 -43,51 -48,51 -53,51 -56,48 -60,47 -62,51 -66,50 -64,46 -65,42 -67,38 -68,42 -72,40 -72,45 -77,45 -81,42 -84,39 -86,35 -88,31 -90,27 -91,31 -95,28 -96,23 -96,18 -97,22 -98,18 -97,14 -96,9 -94,5 -92,1 -93,-3 -94,-8 -95,-13 -96,-17 -97,-21 -95,-25 -91,-28 -88,-31 -85,-34 -82,-39 -80,-43 -77,-47 -74,-50 -70,-54 -66,-55 -69,-58 -72,-55 -74,-51 -78,-48 -79,-52 -78,-56 -75,-61 -72,-65 -69,-68 -66,-71 -61,-72 -56,-72 -51,-72 -47,-73 -51,-74 -56,-74 -61,-74 -65,-72 -69,-70 -72,-66 -75,-63 -74,-67 -71,-70 -68,-73 -65,-76 -61,-79 -58,-82 -54,-84 -50,-87 -46,-89 -42,-91 -38,-92 -34,-94 -30,-95 -26,-96 -22,-98 -17,-98 -13,-99 -7,-99 -2,-99 2,-100 6,-99 11,-99 16,-98 20,-97 24,-96 28,-94 27,-90 23,-88 19,-86 14,-85 11,-82 7,-81 3,-82 -1,-81 -7,-80 -11,-79 -15,-78 -16,-82 -22,-82 -27,-82 -30,-79 -34,-78 -38,-76 -42,-74 -46,-72 -48,-68 -43,-68 -39,-70 -35,-69 -39,-65 -43,-61 -47,-59 -50,-56 -45,-56 -42,-53 -40,-57 -36,-59 -35,-63 -34,-68 -30,-69 -31,-73 -27,-72 -23,-70 -19,-69 -15,-70 -19,-72 -24,-72 -22,-76 -19,-73 -14,-72 -9,-72 -4,-73 -1,-76 2,-79 6,-80 10,-79 13,-76 12,-72 7,-72 2,-73 1,-69 5,-67 1,-65 -3,-63 -6,-59 -8,-55 -11,-58 -15,-57 -19,-55 -20,-51 -21,-46 -17,-44 -18,-39 -15,-42 -14,-46 -15,-50 -14,-54 -10,-51 -6,-52 -4,-47 -7,-44 -9,-40 -10,-35 -12,-31 -15,-28 -20,-29 -25,-29 -22,-33 -26,-35 -27,-30 -28,-26 -29,-21 -31,-17 -35,-14 -30,-13 -27,-10 -32,-10 -36,-11 -32,-9 -28,-8 -31,-5 -28,-2 -25,1 -22,4ZM11,-4 15,-6 19,-5 24,-4 23,0 19,-1 15,0 12,-3ZM5,-10 6,-14 7,-18 8,-23 10,-27 12,-31 17,-32 22,-33 26,-32 31,-34 35,-35 36,-31 34,-27 31,-23 27,-22 26,-18 22,-14 22,-9 19,-6 14,-7 10,-8 6,-9Z'),$=id=>document.getElementById(id),tau=2*Math.PI,R=42164,V=Math.sqrt(398600.4418/R)*1000,period=tau*R*1000/V/86400;
+const wrap=x=>((x+540)%360)-180,lon=x=>Math.abs(x).toFixed(2)+'°'+(x<0?'W':'E'),fmt=x=>x.toFixed(1)+' m/s',mint='#65ead2',gold='#ffc16b',muted='#a1b3c7';
+function transfer(gap,days){
+ const D=days/period,G=gap/360;
+ let lo=.6,hi=1.46;
+ for(let i=0;i<40;i++){
+  const r=(lo+hi)/2,H=((1+r)/2)**1.5;
+  if(1-H+(D-H)*(r**-1.5-1)>G)lo=r;else hi=r;
+ }
+ const r=(lo+hi)/2,a=(1+r)/2,h=.5*a**1.5;
+ const b1=V*Math.abs(Math.sqrt(2-1/a)-1),b2=V*Math.abs(Math.sqrt(2/r-1/a)-1/Math.sqrt(r));
+ return {gap,r,a,h,D,b1,b2,dv:2*(b1+b2)}
+}
+function plan(t,n,d){
+ const step=360/n,east=((t[2]-origin)%step+step)%step;
+ const x=transfer(east,d),y=transfer(east-step,d),p=x.dv<y.dv?x:y;
+ p.from=wrap(t[2]-p.gap);p.match=V*(2*Math.sin(t[3]*tau/720)+t[4]);p.cost=p.dv+p.match;return p
+}
+function position(p,f){
+ let {D,h,a,r}=p,t=D*f,q=r**-1.5;
+ if(t>=h&&t<=D-h)return [p.from+360*(.5-h+(t-h)*(q-1)),r];
+ let last=t>D-h,m=(last?t-D+h:t)*Math.PI/h,e=(last?1-r:r-1)/(1+r),E=m;
+ for(let i=0;i<6;i++)E-=(E-e*Math.sin(E)-m)/(1-e*Math.cos(E));
+ const v=Math.atan2(Math.sqrt(1-e*e)*Math.sin(E),Math.cos(E)-e);
+ return [p.from+360*((last?.5+q*(D-2*h):0)+v/tau-t),a*(1-e*Math.cos(E))]
+}
+let origin,n,d,t,p,B,points=[],playing=false,frame,valid,curveX;
+sats.forEach(([name],i)=>$('target').add(new Option(name,i)));
+$('target').value=sats.findIndex(s=>s[1]===57479);
+function setup(id){
+ const el=$(id),w=el.clientWidth,h=el.clientHeight,k=devicePixelRatio||1;
+ el.width=w*k;el.height=h*k;const c=el.getContext('2d');c.scale(k,k);return [c,w,h]
+}
+function orbit(){
+ const [c,w,H]=setup('orbit'),L=Math.min((Math.min(w,H)/2-5)/Math.max(1,p.r),Math.min(w,H)/2-32),amp=Math.min(80,Math.max(1,Math.floor((p.r>1?.10:.26)/Math.abs(p.r-1))));
+ $('scale').textContent=amp;
+ c.translate(w/2,H/2);c.textAlign='center';c.textBaseline='middle';c.font='11px monospace';
+ const xy=(deg,r=L)=>[-Math.sin(deg*tau/360)*r,-Math.cos(deg*tau/360)*r];
+ function circle(x,y,r,color,fill=true){c.beginPath();c.arc(x,y,r,0,tau);if(fill){c.fillStyle=color;c.fill()}else{c.strokeStyle=color;c.stroke()}}
+ function line(a,b,col){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=col;c.stroke()}
+ for(let i=0;i<180;i++)circle((Math.sin(i*341)*.49)*w,Math.cos(i*7)*H*.48,i%3?.5:1,'#ffffff32');
+ for(let j=1;j<=4;j++)circle(0,0,L*j/4,'#263c50',false);
+ for(let i=-180;i<180;i+=5){
+  line(xy(i,L+6),xy(i,L+(i%30?9:13)),'#496177');
+  if(i%45===0){line([0,0],xy(i),'#22384d');c.fillStyle=muted;c.fillText(i===-180?'180°':i===0?'0°':Math.abs(i)+'°'+(i>0?'E':'W'),...xy(i,L+23))}
+ }
+ let earth=L*.1513;
+ c.save();c.scale(earth/100,earth/100);c.shadowBlur=22;c.shadowColor='#419bf0';circle(0,0,100,'#1661a1');c.shadowBlur=0;c.clip();c.fillStyle='#7cbfc0';c.fill(land);let grad=c.createLinearGradient(-70,-40,80,60);grad.addColorStop(0,'#97dfff44');grad.addColorStop(1,'#001127dd');c.fillStyle=grad;c.fillRect(-100,-100,200,200);c.restore();
+ circle(0,0,earth,'#9bdefb',false);
+ points=sats.map(s=>xy(s[2]));for(let pt of points)circle(...pt,2.8,'#cfdeec');
+ const f=+$('scrub').value/1000,pos=u=>{const [a,r]=position(p,u);return xy(a,L*(1+(r-1)*amp))};
+ c.lineWidth=2;c.setLineDash([4,4]);c.beginPath();
+ for(let i=0;i<=600;i++)c.lineTo(...pos(i/600));c.strokeStyle=mint;c.stroke();c.setLineDash([]);
+ c.beginPath();for(let i=0;i<=300;i++)c.lineTo(...pos(i*f/300));c.stroke();
+ for(let i=0;i<n;i++){c.save();c.translate(...xy(origin+i*360/n));c.rotate(Math.PI/4);c.fillStyle=mint;c.fillRect(-4,-4,8,8);c.restore()}
+ circle(...xy(t[2]),8,gold,false);circle(...xy(t[2]),4,gold);circle(...pos(f),6,mint);circle(...pos(f),3,'#0b1723');
+ c.fillStyle=gold;c.font='bold 12px system-ui';c.fillText(t[0],0,earth+22,L*1.23);c.fillStyle=mint;c.font='12px monospace';c.fillText(Math.abs(p.gap).toFixed(1)+'° '+(p.gap>0?'east':'west'),0,earth+40);
+ $('clock').textContent=(d*f).toFixed(1)+' / '+d+' d';
+ $('summary').textContent='From '+lon(p.from)+' · '+Math.round(Math.abs(p.r-1)*R).toLocaleString()+' km '+(p.r>1?'above':'below')+' GEO · '+(f===1?'At target slot':f*p.D<p.h?'Outbound transfer':f*p.D>p.D-p.h?'Return to GEO':'Circular drift')
+}
+function curve(){
+ const [c,w,H]=setup('curve'),x=a=>42+(w-59)*Math.log(a/3)/Math.log(60);
+ curveX=u=>Math.round(3*60**Math.max(0,Math.min(1,(u-42)/(w-59))));
+ const arr=Array.from({length:178},(_,i)=>plan(t,n,i+3).cost);
+ const high=Math.max(10,arr[0]*1.25),low=Math.min(1,arr.at(-1)*.8),y=v=>H-25-(H-48)*Math.log(v/low)/Math.log(high/low);
+ c.font='11px monospace';c.fillStyle=muted;c.fillText('m/s',3,12);
+ function rule(v,col){c.strokeStyle=col;c.beginPath();c.moveTo(42,y(v));c.lineTo(w-17,y(v));c.stroke()}
+ for(let v of [.01,.1,1,3,10,30,100,300,1000])if(v>=low&&v<=high){rule(v,'#304153');c.fillText(v,3,y(v)+4)}
+ c.textAlign='center';for(let a of [3,7,14,30,60,180])c.fillText(a+'d',x(a),H-5);
+ if(B>=low&&B<=high){c.setLineDash([5,4]);rule(B,gold);c.setLineDash([]);c.fillStyle=gold;c.fillText('budget',w-40,y(B)-5)}
+ c.strokeStyle=mint;c.lineWidth=2;c.beginPath();arr.forEach((v,i)=>c.lineTo(x(i+3),y(v)));c.stroke();
+ c.fillStyle='white';c.beginPath();c.arc(x(d),y(p.cost),4,0,tau);c.fill();
+ const i=arr.findIndex(v=>v<=B);
+ $('soon').textContent=!valid?'Check vehicle inputs.':i<0?'Over budget through day 180.':'Earliest affordable arrival in the 3–180 day scan: '+(i+3)+' days.'
+}
+function update(){
+ [origin,n,d]=['start','count','days'].map(k=>+$(k).value);t=sats[+$('target').value];p=plan(t,n,d);
+ const [m,f,I,res]=['mass','fuel','isp','reserve'].map(k=>$(k).valueAsNumber);
+ valid=m>=1&&m<=50000&&f>=0&&f<m&&I>=10&&I<=5000&&res>=0&&res<=5000;
+ B=valid?9.80665*I*Math.log(m/(m-f))-res:NaN;
+ const coverage=(N,D)=>sats.filter(s=>plan(s,N,D).cost<=B).length;
+ const set=(id,v)=>$(id).textContent=v;
+ set('info',lon(t[2])+' · NORAD '+t[1]+' · i '+t[3]+'° · e '+t[4]);
+ set('daysOut',d+' days');set('countOut',n+' × '+(360/n).toFixed(1)+'° spacing');set('startOut',lon(origin));
+ set('cost',fmt(p.cost));set('budget',valid?fmt(Math.max(0,B)):'—');set('used',valid?(-m*Math.expm1(-p.cost/(9.80665*I))).toFixed(2)+' kg':'—');
+ set('reach',valid?coverage(n,d)+' / '+sats.length:'—');set('status',!valid?'Check inputs':B<0?'Reserve exceeds Δv':p.cost<=B?'Within budget':'Over budget');$('status').className=p.cost<=B?'mint':'gold';
+ set('note',valid?'Four burns: '+[p.b1,p.b2,p.b2,p.b1].map(v=>v.toFixed(2)).join(' + ')+' m/s. Inclination & eccentricity allowance: '+fmt(p.match)+'. Excludes close approach and return.':'Enter values in range. Propellant must be less than wet mass.');
+ set('total',valid?'Selected fleet: '+(n*m).toLocaleString()+' kg wet · '+(n*f).toLocaleString()+' kg propellant. Each request is independent.':'Invalid vehicle.');
+ const ds=[3,7,14,30,90,180],ns=[...new Set([1,2,3,4,6,12,24,n])].sort((a,b)=>a-b);
+ $('matrix').innerHTML='<span>Qty</span>'+ds.map(a=>'<span>'+a+'d</span>').join('');
+ for(let a of ns){
+ const l=document.createElement('span');l.textContent=a;$('matrix').append(l);
+ for(let b of ds){
+ const el=document.createElement('button'),k=valid?coverage(a,b):0,r=k/sats.length;
+ el.textContent=valid?Math.round(r*100)+'%':'—';el.title=a+' inspectors · '+b+' days · '+k+' of '+sats.length;
+ el.style.background='rgba(101,234,210,'+(.05+.85*r)+')';el.style.color=r>.47?'#041921':'white';
+ if(a===n&&b===d)el.className='sel';
+ el.onclick=()=>{$('count').value=a;$('days').value=b;update()};$('matrix').append(el)
+ }}
+ orbit();curve()
+}
+function pause(){playing=false;cancelAnimationFrame(frame);$('play').textContent='▶ Play'}
+$('play').onclick=()=>{
+ if(playing)return pause();
+ if(+$('scrub').value===1000)$('scrub').value=0;
+ playing=true;$('play').textContent='Ⅱ Pause';let start=performance.now()-$('scrub').value*10;
+ function tick(now){$('scrub').value=Math.min(1000,(now-start)/10);orbit();if(+$('scrub').value===1000)pause();else frame=requestAnimationFrame(tick)}
+ frame=requestAnimationFrame(tick)
+};
+for(let el of document.querySelectorAll('input,select'))el.oninput=()=>{pause();if(el.id==='scrub')orbit();else update()};
+$('shuffle').onclick=()=>{$('start').value=Math.random()*360-180;update()};
+$('random').onclick=()=>{$('target').value=(+$('target').value+1+Math.floor(Math.random()*(sats.length-1)))%sats.length;update()};
+$('curve').onclick=e=>{$('days').value=curveX(e.offsetX);update()};
+function hits(e){
+ const x=e.offsetX-$('orbit').clientWidth/2,y=e.offsetY-$('orbit').clientHeight/2;
+ return points.map(([a,b],i)=>[i,Math.hypot(x-a,y-b)]).filter(q=>q[1]<12).sort((a,b)=>a[1]-b[1]).map(q=>q[0])
+}
+$('orbit').onpointermove=e=>{
+ const list=hits(e),tip=$('tip');tip.style.display=list.length?'block':'none';$('orbit').style.cursor=list.length?'pointer':'default';
+ if(list.length){tip.textContent=sats[list[0]][0]+(list.length>1?' + '+(list.length-1):'');tip.style.left=Math.max(5,Math.min(e.offsetX+20,$('orbit').clientWidth-tip.offsetWidth))+'px';tip.style.top=e.offsetY+5+'px'}
+};
+$('orbit').onpointerleave=()=>$('tip').style.display='none';
+$('orbit').onclick=e=>{const arr=hits(e);if(arr.length){$('target').value=arr[(arr.indexOf(+$('target').value)+1)%arr.length];update()}};
+window.onresize=()=>{orbit();curve()};const seed=new URLSearchParams(location.search).get('start');if(seed!==null&&Math.abs(+seed)<=180){$('start').value=seed;update()}else $('shuffle').click()
+</script></html>
