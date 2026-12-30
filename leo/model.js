@@ -104,12 +104,14 @@ function simulate(targets,c,settings,mode,seed,deadline,trials){
   const end=settings.years*365.25,interval=365.25/settings.rate;
   for(let j=0;j<trials;j++){
     const random=seeded(seed+j*31337),start=targets[Math.floor(random()*targets.length)];
-    let current={...start,o:pos(start.o+random()*12-6),u:random()*360},e=makeEngine(mode,c),busy=0,visits=0,unique=new Set(),spent=0,t=0,lastSk=0,history=[];
+    const local=settings.demand==='local';
+    const pool=local?targets.filter(s=>Math.abs(s.h-start.h)<=15&&planeAngle(s.i,start.i,wrap(s.o-start.o))<=.35):targets;
+    let current={...start,o:pos(start.o+(random()-.5)*(local?.08:12)),u:random()*360},e=makeEngine(mode,c),busy=0,visits=0,unique=new Set(),spent=0,t=0,lastSk=0,history=[];
     while(true){
       t+=-Math.log(Math.max(1e-9,1-random()))*interval;
       if(t>=end)break;
       // Draw a fixed batch before any decisions, so engine modes use the same demand.
-      const options=Array.from({length:settings.batch},()=>targets[Math.floor(random()*targets.length)]);
+      const options=Array.from({length:settings.batch},()=>pool[Math.floor(random()*pool.length)]);
       if(t<busy){loss.busy++;continue;}
       const sk=settings.sk*(t-lastSk)/365.25;
       if(sk>0){const next=useFuel(e,sk,0);if(!next){loss.fuel++;continue;}e=next;spent+=sk;lastSk=t;}

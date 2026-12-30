@@ -152,7 +152,7 @@ function drawCurve(c,e,f){
  for(const [d,p] of renderedCurve){if(!p)continue;g.fillStyle=M.useFuel(e,p.maneuver,p.prox)?'#65ead2':'#ffc16b';g.beginPath();g.arc(X(d),Y(p.total),3.7,0,2*Math.PI);g.fill();}
  $('curveNote').textContent='Dashed amber: approximate spendable Δv. Click chart to set deadline.';
 }
-function lifeSettings(){return{years:Math.round(val('years',3,1,10)),rate:val('rate',24,1,100),block:val('block',1,.1,30),sk:val('sk',10,0,100),batch:Math.round(val('batch',5,1,20)),unique:$('unique').checked,deadline:val('deadline',30,1,180),value:val('value',1.2,0,1000),missionCost:val('missionCost',3,0,100)};}
+function lifeSettings(){return{years:Math.round(val('years',3,1,10)),rate:val('rate',24,1,100),block:val('block',1,.1,30),sk:val('sk',10,0,100),batch:Math.round(val('batch',5,1,20)),unique:$('unique').checked,demand:$('demand').value,deadline:val('deadline',30,1,180),value:val('value',1.2,0,1000),missionCost:val('missionCost',3,0,100)};}
 async function runLife(){
  if(!eligible.length){$('runmsg').textContent='No modeled targets in scope.';return;}
  const c=config(),settings=lifeSettings(),targets=[...eligible],savedSeed=seed;$('run').disabled=true;$('again').disabled=true;
@@ -188,7 +188,7 @@ async function load(){
   if(q.get('scope')&&[...$('scope').options].some(o=>o.value===q.get('scope')))$('scope').value=q.get('scope');else if(requested)$('scope').value=family(requested);
   $('loader').hidden=true;$('content').hidden=false;
   syncScope(requested?.id);
-  if(target){$('startO').value=M.pos(target.o-3).toFixed(1);$('startU').value=M.pos(target.u-25).toFixed(1);$('startI').value=target.i.toFixed(2);$('startH').value=target.h.toFixed(1);}
+  if(target){$('startO').value=target.o.toFixed(3);$('startU').value=M.pos(target.u-90).toFixed(2);$('startI').value=target.i.toFixed(3);$('startH').value=target.h.toFixed(2);}
   schedule();
  }catch(err){$('loader').textContent='Could not load catalog: '+err.message;}
 }
