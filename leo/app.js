@@ -8,15 +8,15 @@ const familyColor=s=>({'43':'#67a8ff','53':'#939dff','70':'#85d7b4','97':'#f18cb
 function val(id,fallback,min,max){const x=Number($(id).value);return Number.isFinite(x)&&$(id).value!==''?Math.min(max,Math.max(min,x)):fallback;}
 function config(){
   const mass=val('mass',25,1,1000),fuel=val('fuel',3,0,mass*.95);
-  const c={mass,fuel,ci:val('ci',220,50,450),ei:val('ei',1500,100,4000),thrust:val('thrust',5,.1,500),duty:val('duty',50,1,100)/100,split:val('split',30,0,100)/100,prox:val('prox',15,0,500),margin:val('margin',10,0,100)/100,reserve:val('reserve',50,0,5000),minDrift:val('minDrift',350,300,1000),maxDrift:val('maxDrift',1000,300,1500),j2:$('j2').checked};
+  const c={mass,fuel,ci:val('ci',220,50,450),ei:val('ei',1500,100,4000),thrust:val('thrust',5,.1,500),duty:val('duty',50,1,100)/100,split:val('split',30,0,100)/100,prox:val('prox',15,0,500),margin:val('margin',10,0,100)/100,reserve:val('reserve',50,0,5000),minDrift:val('minDrift',350,300,1000),maxDrift:val('maxDrift',1500,300,2000),j2:$('j2').checked};
   if(c.minDrift>c.maxDrift)c.maxDrift=c.minDrift;
   return c;
 }
-function start(){return {h:val('startH',475,300,1000),i:val('startI',53,0,180),o:val('startO',0,0,360),u:val('startU',0,0,360)}}
+function start(){return {h:val('startH',475,300,2000),i:val('startI',53,0,180),o:val('startO',0,0,360),u:val('startU',0,0,360)}}
 function syncScope(prefer){
-  scope=catalog.filter(s=>$('scope').value==='all'||family(s)===$('scope').value);
+  scope=catalog.filter(s=>$('scope').value==='all'||({star:/^STARLINK/.test(s.name),rest:!/^STARLINK/.test(s.name),one:/^ONEWEB/.test(s.name)})[$('scope').value]||family(s)===$('scope').value);
   eligible=scope.filter(M.eligible);
-  const match=scope.find(s=>s.id===prefer)||eligible.find(s=>Math.abs(s.h-475)<10)||eligible[0]||scope[0];
+  const match=scope.find(s=>s.id===prefer)||eligible.find(s=>s.name.startsWith("STARLINK")&&Math.abs(s.h-475)<10)||eligible[0]||scope[0];
   target=match; $('targetSearch').value=''; refreshMatches(); targetInfo(); schedule();
 }
 function refreshMatches(){
@@ -36,7 +36,7 @@ function targetInfo(){
  $('catalogStats').textContent=fmt(scope.length)+' shown · '+fmt(eligible.length)+' in planning subset · '+fmt(catalog.length)+' catalog entries';
 }
 function selectTarget(s){target=s; $('targetSearch').value='';refreshMatches();targetInfo();schedule();}
-function schedule(){clearTimeout(configTimer);drawOrbit();configTimer=setTimeout(update,100);}
+function schedule(){invalidate();clearTimeout(configTimer);drawOrbit();configTimer=setTimeout(update,100);}
 function canvas(id){
  const el=$(id),r=el.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,r.width),h=Math.max(1,r.height);
  if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}
@@ -95,7 +95,7 @@ function update(){
  const c=config(),e=M.makeEngine($('engine').value,c),f=M.fleet(start(),+$('count').value),days=+$('days').value;
  $('daysOut').textContent=days+' days';$('countOut').textContent=f.length;
  $('budget').textContent=fmt(M.engineBudget(e),1)+' m/s';
- $('price').textContent='$'+fmt(val('value',1.2,0,1000),1)+'M';
+ $('price').textContent='$'+fmt(Asset.price(target.name)[3],2)+'M · '+Asset.price(target.name)[1]+' ($'+Asset.price(target.name)[2]+'–'+Asset.price(target.name)[4]+'M)';
  const p=M.eligible(target)?M.bestFleet(f,target,0,days,c,e,false):null,after=p?M.useFuel(e,p.maneuver,p.prox):null;
  $('status').textContent=!M.eligible(target)?'Catalog only':!p?'No feasible time':after?'Within budget':'Over fuel budget';$('status').className='status '+(after?'ok':'bad');
  $('cost').textContent=p?fmt(p.total,1)+' m/s':'—';
@@ -109,7 +109,7 @@ function update(){
   $('note').textContent='Inspector '+(p.k+1)+' · '+p.method+' · '+fmt(p.elapsed,1)+' d estimated arrival · '+(p.td?fmt(p.td,1)+' d at '+fmt(p.drift)+' km; ':'')+fmt(p.angle,2)+'° residual plane change · '+fmt(p.thrustTime,1)+' d transfer firing estimate.';
  }else $('note').textContent=M.eligible(target)?'Try more time, more thrust, a different starting plane or a wider drift altitude range.':'Target shown for context but excluded from the near-circular planning model.';
  $('reach').textContent='…';$('reachDenom').textContent='Screening catalog…';
- $('shared').textContent='Uses current scope, wet mass, fuel, Isp, thrust, duty, reserve, J₂ settings and cost allowances from the simulator above. Lifetime starts in a random target-family plane.';
+ $('shared').textContent='Uses current scope, wet mass, fuel, Isp, thrust, duty, reserve, J₂ settings and cost allowances from the simulator above. Lifetime uses the first inspector orbit above. The value comparison uses the selected engine.';
  drawCurve(c,e,f);drawOrbit();
  const current=++updateVersion;
  setTimeout(()=>{if(current!==updateVersion)return;coverage(c,e,f,days,current);},20);
@@ -152,25 +152,31 @@ function drawCurve(c,e,f){
  for(const [d,p] of renderedCurve){if(!p)continue;g.fillStyle=M.useFuel(e,p.maneuver,p.prox)?'#65ead2':'#ffc16b';g.beginPath();g.arc(X(d),Y(p.total),3.7,0,2*Math.PI);g.fill();}
  $('curveNote').textContent='Dashed amber: approximate spendable Δv. Click chart to set deadline.';
 }
-function lifeSettings(){return{years:Math.round(val('years',3,1,10)),rate:val('rate',24,1,100),block:val('block',1,.1,30),sk:val('sk',10,0,100),batch:Math.round(val('batch',5,1,20)),unique:$('unique').checked,demand:$('demand').value,deadline:val('deadline',30,1,180),value:val('value',1.2,0,1000),missionCost:val('missionCost',3,0,100)};}
+function lifeSettings(){return{years:Math.round(val('years',3,1,10)),rate:val('rate',24,1,100),block:val('block',1,.1,30),sk:val('sk',10,0,100),batch:Math.round(val('batch',5,1,20)),unique:$('unique').checked,demand:$('demand').value,deadline:val('deadline',30,1,180),start:start(),engine:$('engine').value,value:val('value',null,0,1000),missionCost:val('missionCost',3,0,100)};}
+let revision=0;
+function invalidate(){revision++;lastLife=null;$('simResults').hidden=true;$('runmsg').textContent='Run to update lifetime estimates.'}
+$('lf').addEventListener('input',invalidate);
 async function runLife(){
+ const version=revision;
  if(!eligible.length){$('runmsg').textContent='No modeled targets in scope.';return;}
- const c=config(),settings=lifeSettings(),targets=[...eligible],savedSeed=seed;$('run').disabled=true;$('again').disabled=true;
+ const c=config(),settings=lifeSettings(),targets=eligible.filter(s=>!/^(ISS |CSS |TIANZHOU|SHENZHOU|DRAGON|CREW-|PROGRESS|SOYUZ|CYGNUS|HTV)/.test(s.name)).map(s=>({...s,cost:settings.value===null?Asset.price(s.name).slice(2):Array(3).fill(settings.value)})),savedSeed=seed;$('run').disabled=true;$('again').disabled=true;
  $('runmsg').textContent='Running 200 histories per architecture…';
  try{
- let worker=new Worker('worker.js');const out=await new Promise((resolve,reject)=>{
+ let worker=new Worker('worker.js?v=31');const out=await new Promise((resolve,reject)=>{
   worker.onmessage=({data})=>{if(data.type==='progress')$('runmsg').textContent=data.text;else if(data.type==='result')resolve(data);else reject(new Error(data.message||'Worker failed'));};
   worker.onerror=e=>reject(new Error(e.message||'Simulation error'));
   worker.postMessage({targets,c,settings,seed:savedSeed});
  }).finally(()=>worker.terminate());
- lastLife={...out,settings};drawLife();$('runmsg').textContent='Completed · seed '+savedSeed+' · '+targets.length+' eligible targets';
+ if(version!==revision){invalidate();return} lastLife={...out,settings};drawLife();$('runmsg').textContent='Completed · seed '+savedSeed+' · '+targets.length+' eligible targets';
  }catch(err){$('runmsg').textContent='Simulation failed: '+err.message;}
  finally{$('run').disabled=false;$('again').disabled=false;}
 }
 function drawLife(){
  if(!lastLife)return;const {results,trades,settings}=lastLife;
  $('simResults').hidden=false;const cards=$('cards');cards.replaceChildren();
- for(const r of results){const el=document.createElement('article');el.style.borderColor=color[r.mode];const title=document.createElement('small');title.textContent=label[r.mode];const n=document.createElement('b');n.style.color=color[r.mode];n.textContent=r.visits.median+' visits';const pct=document.createElement('small');pct.textContent='80% interval '+r.visits.p10+'–'+r.visits.p90+' · median unique '+r.unique.median;const value=document.createElement('small');value.textContent='Illustrative assets visited: $'+fmt(settings.value*r.unique.median,1)+'M';const cost=document.createElement('small');cost.textContent=r.visits.median?'Lifetime cost / visit: $'+fmt(settings.missionCost*1e6/r.visits.median,0):'Lifetime cost / visit: —';el.append(title,n,pct,value,cost);cards.append(el);}
+ for(const r of results){const el=document.createElement('article');el.style.borderColor=color[r.mode];const title=document.createElement('small');title.textContent=label[r.mode];const n=document.createElement('b');n.style.color=color[r.mode];n.textContent=r.visits.median+' visits';const pct=document.createElement('small');pct.textContent='80% interval '+r.visits.p10+'–'+r.visits.p90+' · median unique '+r.unique.median;const value=document.createElement('small');value.textContent='Mean unique assets: $'+Asset.num(r.assets.at(-1)[1])+'M';const cost=document.createElement('small');cost.textContent=r.visits.median?'Lifetime cost / visit: $'+fmt(settings.missionCost*1e6/r.visits.median,0):'Lifetime cost / visit: —';el.append(title,n,pct,value,cost);cards.append(el);}
+ const chosen=results.find(r=>r.mode===settings.engine),a0=settings.start;
+ Asset.render(false,label[settings.engine]+' · '+fmt(a0.h,2)+' km · i '+fmt(a0.i,3)+'° · RAAN '+fmt(a0.o,3)+'° · phase '+fmt(a0.u,2)+'° · '+chosen.poolSize+' candidates'+(settings.value===null?'':' · flat override $'+settings.value+'M')+(settings.demand==='local'?' · local pools vary by start. Empty pools yield zero.':' · same request batches for all starts')+' · Comparison holds phase fixed.',chosen.assets,lastLife.starts);
  const max=Math.max(4,...results.map(r=>r.visits.p90)),ymax=Math.ceil(max/4)*4;
  const a=axes('history',0,settings.years,ymax,Array.from({length:settings.years+1},(_,i)=>i),'Completed visits','Years');
  for(const r of results){const {g,X,Y}=a;g.fillStyle=color[r.mode]+'20';g.beginPath();r.curve.forEach((v,i)=>i?g.lineTo(X(i),Y(v[2])):g.moveTo(X(i),Y(v[2])));for(let i=r.curve.length-1;i>=0;i--)g.lineTo(X(i),Y(r.curve[i][0]));g.closePath();g.fill();line(g,r.curve.map((v,i)=>[i,v[1]]),X,Y,color[r.mode]);}
@@ -180,7 +186,7 @@ function drawLife(){
 }
 async function load(){
  try{
-  const response=await fetch('catalog.json.gz');if(!response.ok)throw Error('catalog HTTP '+response.status);
+  const response=await fetch('active.json.gz');if(!response.ok)throw Error('catalog HTTP '+response.status);
   const buf=await response.arrayBuffer();
   let raw;if(new Uint8Array(buf)[0]===31){raw=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}else{raw=new TextDecoder().decode(buf)}
   source=JSON.parse(raw);catalog=source.rows.map(M.fromRow);$('stamp').textContent=source.epoch.replace('T',' ').replace('Z',' UTC');

@@ -15,8 +15,8 @@ const planeAngle=(i,j,o)=>Math.acos(clamp(Math.cos(i*D)*Math.cos(j*D)+Math.sin(i
 const planeDV=(h,i,j,o)=>2000*Math.sqrt(MU/(R+h))*Math.sin(planeAngle(i,j,o)*D/2);
 const phaseDV=(h,phase,t)=>2*(R+h)*1000*Math.abs(wrap(phase))*D/(3*Math.max(t,0.05)*86400);
 function state(s,t){return {h:s.h,i:s.i,o:pos(s.o+nodal(s.h,s.i,s.e||0)*t),u:pos(s.u+(s.n||orbitN(s.h))*t),e:s.e||0,n:s.n||orbitN(s.h)};}
-function fromRow(r){return {id:r[0],name:'STARLINK-'+r[1],h:r[2],i:r[3],o:r[4],u:r[5],e:r[6],age:r[7],xyz:r.slice(8,11),n:r[11]*360};}
-function eligible(s){return s.h>=300&&s.h<=1000&&s.e<=0.01&&Math.abs(s.age)<=3;}
+function fromRow(r){return {id:r[0],name:r[1],h:r[2],i:r[3],o:r[4],u:r[5],e:r[6],age:r[7],xyz:r.slice(8,11),n:r[11]*360};}
+function eligible(s){return s.h>=300&&s.h<=2000&&s.e<=0.01&&Math.abs(s.age)<=3;}
 function vector(s){const o=s.o*D,u=s.u*D,i=s.i*D,a=R+s.h;return [a*(Math.cos(o)*Math.cos(u)-Math.sin(o)*Math.sin(u)*Math.cos(i)),a*(Math.sin(o)*Math.cos(u)+Math.cos(o)*Math.sin(u)*Math.cos(i)),a*Math.sin(u)*Math.sin(i)];}
 function budget(c){return c.isp*G*Math.log(c.mass/(c.mass-c.fuel))-c.reserve;}
 function fuelNeeded(m,dv,isp){return m*(-Math.expm1(-dv/(G*isp)));}
@@ -100,14 +100,18 @@ function bestFleet(f,to,t,deadline,c,e,fast=true){
 function seeded(seed){let s=seed>>>0;return ()=>{s=(s+0x6D2B79F5)|0;let x=Math.imul(s^s>>>15,1|s);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 function quantile(a,p){const s=[...a].sort((a,b)=>a-b);return s[Math.floor((s.length-1)*p)]||0;}
 function simulate(targets,c,settings,mode,seed,deadline,trials){
+  const assets=Array.from({length:settings.years},()=>[0,0,0]);
+  const fixed=settings.start;
+  const nearby=s=>targets.filter(v=>Math.abs(v.h-s.h)<=15&&planeAngle(v.i,s.i,wrap(v.o-s.o))<=.35);
+  const fixedPool=settings.demand==='local'&&fixed?nearby(fixed):targets;
   const results=[],curves=[],loss={busy:0,slow:0,fuel:0,end:0};
   const end=settings.years*365.25,interval=365.25/settings.rate;
   for(let j=0;j<trials;j++){
-    const random=seeded(seed+j*31337),start=targets[Math.floor(random()*targets.length)];
+    const random=seeded(seed+j*31337),start=fixed||targets[Math.floor(random()*targets.length)];
     const local=settings.demand==='local';
-    const pool=local?targets.filter(s=>Math.abs(s.h-start.h)<=15&&planeAngle(s.i,start.i,wrap(s.o-start.o))<=.35):targets;
-    let current={...start,o:pos(start.o+(random()-.5)*(local?.08:12)),u:random()*360},e=makeEngine(mode,c),busy=0,visits=0,unique=new Set(),spent=0,t=0,lastSk=0,history=[];
-    while(true){
+    const pool=fixed?fixedPool:local?nearby(start):targets;
+    let current=fixed||{...start,o:pos(start.o+(random()-.5)*(local?.08:12)),u:random()*360},e=makeEngine(mode,c),busy=0,visits=0,unique=new Set(),spent=0,t=0,lastSk=0,history=[];
+    while(pool.length){
       t+=-Math.log(Math.max(1e-9,1-random()))*interval;
       if(t>=end)break;
       // Draw a fixed batch before any decisions, so engine modes use the same demand.
@@ -130,13 +134,18 @@ function simulate(targets,c,settings,mode,seed,deadline,trials){
       if(!selected){loss[hadPlan?'fuel':'slow']++;continue;}
       const complete=t+selected.p.elapsed+settings.block;
       if(complete>end){loss.end++;continue;}
-      e=selected.next;spent+=selected.p.total;current=selected.target;busy=complete;visits++;unique.add(current.id);history.push(complete);
+      e=selected.next;spent+=selected.p.total;current=selected.target;busy=complete;visits++;
+      if(!unique.has(current.id)&&current.cost){
+        const year=Math.max(0,Math.ceil(complete/365.25)-1);
+        for(let k=year;k<assets.length;k++)for(let j=0;j<3;j++)assets[k][j]+=current.cost[j]/trials;
+      }
+      unique.add(current.id);history.push(complete);
     }
     results.push({visits,unique:unique.size,spent});
     curves.push(Array.from({length:settings.years+1},(_,k)=>history.filter(x=>x<=k*365.25).length));
   }
   const stat=key=>{const a=results.map(x=>x[key]);return {p10:quantile(a,.1),median:quantile(a,.5),p90:quantile(a,.9),mean:a.reduce((x,y)=>x+y,0)/a.length};};
-  return {mode,visits:stat('visits'),unique:stat('unique'),spent:stat('spent'),loss:Object.fromEntries(Object.entries(loss).map(([k,v])=>[k,v/trials])),
+  return {assets,poolSize:fixedPool.length,mode,visits:stat('visits'),unique:stat('unique'),spent:stat('spent'),loss:Object.fromEntries(Object.entries(loss).map(([k,v])=>[k,v/trials])),
     curve:Array.from({length:settings.years+1},(_,k)=>{const a=curves.map(z=>z[k]);return [quantile(a,.1),quantile(a,.5),quantile(a,.9)];})};
 }
 root.LEO={MU,R,D,wrap,pos,orbitN,nodal,transfer,planeAngle,planeDV,phaseDV,state,fromRow,eligible,vector,budget,fuelNeeded,burnDays,makeEngine,engineBudget,useFuel,plan,fleet,bestFleet,seeded,quantile,simulate};

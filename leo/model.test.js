@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),zlib=require('node:zlib'),M=require('./model');
-const catalog=JSON.parse(zlib.gunzipSync(fs.readFileSync(__dirname+'/catalog.json.gz')));
-assert.equal(catalog.rows.length,11166);assert.equal(catalog.failed,0);assert.equal(new Set(catalog.rows.map(r=>r[0])).size,catalog.rows.length);
+const catalog=JSON.parse(zlib.gunzipSync(fs.readFileSync(__dirname+'/active.json.gz')));
+assert.equal(catalog.rows.length,16232);assert.equal(catalog.failed,0);assert.equal(new Set(catalog.rows.map(r=>r[0])).size,catalog.rows.length);
 assert.ok(Math.abs(M.transfer(550,650)-54.155)<.01);
 assert.ok(Math.abs(M.planeDV(550,53,53,5)-528.468)<.01);
 assert.ok(Math.abs(M.phaseDV(550,90,7)-11.996)<.01);
@@ -22,3 +22,10 @@ for(const mode of ['chemical','electric','hybrid']){
  assert.equal(result.curve.length,4);assert.ok(result.visits.median>=0);
 }
 console.log('All tests passed.');
+const solo={...targets[0],cost:[1,2,3]};
+const settings={years:2,rate:30,block:1,sk:0,batch:1,start:solo,demand:'local'};
+const fixed=M.simulate([solo],c,settings,'chemical',42,7,10);
+assert.ok(fixed.visits.mean>1);
+assert.deepEqual(fixed.assets.at(-1).map(Math.round),[1,2,3]);
+assert.equal(M.simulate([solo],c,{...settings,start:{...solo,h:1800}},'chemical',42,7,10).poolSize,0);
+assert.ok(catalog.rows.map(M.fromRow).some(s=>s.name.startsWith('ONEWEB')&&s.h>1000&&M.eligible(s)));

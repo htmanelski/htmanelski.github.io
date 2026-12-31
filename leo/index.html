@@ -7,27 +7,27 @@
 <body><main>
 <nav><a href="/">← Henry Manelski</a><a href="/geo/">GEO rendezvous lab ↗</a><a href="#lifetime">Lifetime simulation ↓</a></nav>
 <h1>LEO rendezvous lab</h1>
-<p>Starlink catalog · Estimate the cost of reaching a satellite, compare fleet coverage, and simulate a single inspector's operational lifetime.</p>
+<p>Active LEO catalog · Estimate the cost of reaching a satellite, compare fleet coverage, and simulate a single inspector's operational lifetime.</p>
 <div id="loader" role="status">Loading CelesTrak orbital snapshot…</div>
 <div id="content" hidden>
 <div class="grid">
 <section class="map">
 <div class="row wrap"><span class="cap" id="viewTitle">Earth-centered · TEME snapshot</span><small id="stamp"></small></div>
 <div class="controls" id="viewMode"><button id="globe" class="active">3D orbital view</button><button id="planes">RAAN × orbital phase</button></div>
-<canvas id="orbit" aria-label="Interactive Starlink orbital catalog; drag to rotate, click to select"></canvas><div class="tip" id="tip"></div>
+<canvas id="orbit" aria-label="Interactive LEO orbital catalog; drag to rotate, click to select"></canvas><div class="tip" id="tip"></div>
 <div class="legend"><span style="color:#67a8ff">● 43°</span><span style="color:#939dff">● 53°</span><span style="color:#85d7b4">● 70°</span><span style="color:#f18cbf">● 97°</span><span style="color:#d8aa6a">● Other</span><span class="mint">◆ Inspector</span><span class="gold">◎ Target</span></div>
 <hr><small id="catalogStats"></small><small id="viewHint">Drag to rotate. Click a visible satellite or use the catalog search. Zoom with the wheel.</small>
 <div class="row" style="margin-top:12px"><button id="resetView">Reset view</button><label style="flex:1;font-size:12px">Snapshot offset <output id="offsetOut">0 min · SGP4</output><input id="offset" type="range" min="0" max="120" value="0" step="1"></label></div>
 </section>
 <aside>
-<label>Target selection / catalog scope <select id="scope"><option value="53">53° inclination family</option><option value="43">43° inclination family</option><option value="70">70° inclination family</option><option value="97">97° inclination family</option><option value="all">All Starlink entries</option><option value="other">Other inclinations</option></select></label>
-<input id="targetSearch" type="search" placeholder="Search Starlink name or NORAD ID" aria-label="Search selected inclination family">
+<label>Target selection / catalog scope <select id="scope"><option value="all">All active LEO</option><option value="star">Starlink only</option><option value="rest">Exclude Starlink</option><option value="one">OneWeb only</option><option value="53">53° inclination family</option><option value="43">43° inclination family</option><option value="70">70° inclination family</option><option value="97">97° inclination family</option><option value="other">Other inclinations</option></select></label>
+<input id="targetSearch" type="search" placeholder="Search satellite name or NORAD ID" aria-label="Search selected inclination family">
 <label id="matchLabel" class="cap" for="matches">Catalog targets</label><select id="matches" size="4"></select>
-<div id="targetBox"><div class="row"><strong id="targetName"></strong><button id="random">Shuffle target</button></div><small id="info"></small><div class="row" style="margin-top:6px"><a id="catalogLink" target="_blank" rel="noopener">CelesTrak ↗</a><a id="share">Target link ↗</a></div><div style="font-size:12px;color:var(--m);margin-top:6px">Illustrative asset value: <span id="price">$1.2M</span> (configurable; not actual insured value)</div></div>
+<div id="targetBox"><div class="row"><strong id="targetName"></strong><button id="random">Shuffle target</button></div><small id="info"></small><div class="row" style="margin-top:6px"><a id="catalogLink" target="_blank" rel="noopener">CelesTrak ↗</a><a id="share">Target link ↗</a></div><div style="font-size:12px;color:var(--m);margin-top:6px">Build estimate: <span id="price">$1.2M</span> </div></div>
 <label class="row">Arrival deadline <output id="daysOut"></output></label><input id="days" type="range" min="1" max="180" value="30">
 <label class="row">Inspectors in fleet <output id="countOut"></output></label><input id="count" type="range" min="1" max="12" value="1">
 <div class="fields">
-<label>Inspector altitude (km)<input type="number" id="startH" min="300" max="1000" value="475"></label><label>Inclination (°)<input type="number" id="startI" min="0" max="180" step=".1" value="53"></label>
+<label>Inspector altitude (km)<input type="number" id="startH" min="300" max="2000" step="any" value="475"></label><label>Inclination (°)<input type="number" id="startI" min="0" max="180" step=".1" value="53"></label>
 <label>First inspector RAAN (°)<input type="number" id="startO" min="0" max="360" step=".1" value="0"></label><label>Orbital phase (°)<input type="number" id="startU" min="0" max="360" step=".1" value="0"></label>
 </div><div class="controls" style="margin-top:8px"><button id="near">Start in target plane</button><button id="randomStart">Randomize RAAN/phase</button></div>
 <hr>
@@ -38,7 +38,7 @@
 <label>Electric thrust (mN)<input id="thrust" type="number" min=".1" max="500" step=".1" value="5"></label><label>Electric duty cycle (%)<input id="duty" type="number" min="1" max="100" value="50"></label>
 <label>Hybrid chemical fuel (%)<input id="split" type="number" min="0" max="100" value="30"></label><label>Proximity per visit (m/s)<input id="prox" type="number" min="0" max="500" value="15"></label>
 <label>Transfer corrections (%)<input id="margin" type="number" min="0" max="100" value="10"></label><label>Protected reserve (m/s)<input id="reserve" type="number" min="0" max="5000" value="50"></label>
-<label>Min drift altitude (km)<input id="minDrift" type="number" min="300" max="1000" value="350"></label><label>Max drift altitude (km)<input id="maxDrift" type="number" min="300" max="1500" value="1000"></label>
+<label>Min drift altitude (km)<input id="minDrift" type="number" min="300" max="1000" value="350"></label><label>Max drift altitude (km)<input id="maxDrift" type="number" min="300" max="2000" value="1500"></label>
 </div><label style="margin-top:10px"><input id="j2" type="checkbox" checked> Allow J₂ differential nodal precession</label>
 <hr><div class="row"><span class="cap">Transfer + inspection</span><strong id="status" class="status"></strong></div>
 <div class="stats" aria-live="polite">
@@ -54,29 +54,29 @@
 <section id="lifetime">
 <div class="row wrap"><span class="cap">Single inspector / Monte Carlo</span><a href="#">↑ Target simulator</a></div>
 <h1 style="font-size:clamp(24px,3vw,34px)">How many inspections before retirement?</h1>
-<p>Random requests drawn from real Starlink orbits in the selected inclination family. Compare propulsion architectures on the same demand histories. The inspector remains in its last customer's orbit.</p>
+<p>Random requests drawn from eligible orbits in the selected scope. Compare propulsion architectures on the same demand histories. The inspector remains in its last customer's orbit.</p>
 <form id="lf">
 <div class="fields" id="lifeInputs">
 <label>Service life (years)<input id="years" type="number" min="1" max="10" value="3"></label><label>Requests / year<input id="rate" type="number" min="1" max="100" value="24"></label>
 <label>Completion deadline (days)<input id="deadline" type="number" min="1" max="180" value="30"></label><label>Inspection block (days)<input id="block" type="number" min=".1" max="30" step=".1" value="1"></label>
 <label>Stationkeeping (m/s/year)<input id="sk" type="number" min="0" max="100" value="10"></label><label>Candidate requests per batch<input id="batch" type="number" min="1" max="20" value="5"></label>
-<label>Assumed value / target ($M)<input id="value" type="number" min="0" max="1000" step=".1" value="1.2"></label><label>Inspector lifetime cost ($M)<input id="missionCost" type="number" min="0" max="100" step=".1" value="3"></label>
+<label>Flat override ($M, blank = class)<input id="value" type="number" min="0" max="1000" step="any" placeholder="Automatic"></label><label>Inspector lifetime cost ($M)<input id="missionCost" type="number" min="0" max="100" step=".1" value="3"></label>
 </div>
 <label style="margin-top:10px">Request geography <select id="demand"><option value="all">Entire selected catalog scope</option><option value="local">Dedicated initial orbital plane (±15 km; plane angle ≤ 0.35°)</option></select></label><label style="margin-top:10px"><input type="checkbox" id="unique"> Only inspect each target once per history</label>
 <p id="shared" style="font-size:13px;margin-top:12px"></p>
 <div class="row wrap"><button class="go" type="submit" id="run">Run 200 histories</button><button type="button" id="again">New random seed</button><small id="runmsg" role="status"></small></div>
 </form>
-<div id="simResults" hidden><div id="cards"></div>
+<div id="simResults" hidden><div id="cards"></div><div id="asset"></div>
 <div class="grid charts"><div><h2>Completed visits over time</h2><p>Median and middle 80% of simulated histories.</p><canvas id="history"></canvas></div><div><h2>Deadline trade-off</h2><p>Median completed visits vs. deadline (60 histories per point).</p><canvas id="trade"></canvas></div></div>
 <div class="legend"><span style="color:#ffc16b">● Chemical</span><span style="color:#65ead2">● Electric</span><span style="color:#a893f8">● Hybrid</span></div>
 <hr><h2>What limits the mission?</h2><div class="table"><table><thead><tr><th>Architecture</th><th>Visits</th><th>Busy</th><th>No time-feasible match</th><th>Fuel / reserve</th><th>Past end</th><th>Mean Δv spent</th></tr></thead><tbody id="loss"></tbody></table></div><small>Mean counts per history. A batch offers alternatives but counts as one request. Asset value is illustrative; it is not revenue or willingness to pay.</small>
 </div>
 </section>
 <details open><summary>Model assumptions, source, and validation</summary>
-<p><b>Catalog.</b> <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&amp;FORMAT=CSV" target="_blank" rel="noopener">CelesTrak Starlink general perturbations CSV</a>, fetched 30 December 2026. All 11,166 successfully propagated entries are included. Position markers at offset zero use SGP4-propagated TEME positions at 18:00 UTC; the time slider uses approximate mean circular motion. The frozen public catalog is not live telemetry. The planning subset filters eccentricity ≤ 0.01, altitude 300–1,000 km and element age ≤ 3 days; orbital families are approximate inclination bins, not verified operational shells or customer authorizations. <a href="generate_catalog.py">Catalog generator</a>.</p>
+<p><b>Catalog.</b> <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=active&amp;FORMAT=CSV" target="_blank" rel="noopener">CelesTrak active CSV</a> via <a href="https://github.com/caelo-works/tle-mirror">Caelo mirror</a>, 31 December 2026. Includes 16,232 entries with mean altitude above zero through 2,000 km. Public elements omit some spacecraft. Active-list membership does not guarantee operation. Position markers at offset zero use SGP4-propagated TEME positions at 17:00 UTC; the time slider uses approximate mean circular motion. The frozen public catalog is not live telemetry. The planning subset filters eccentricity ≤ 0.01, altitude 300–2,000 km and element age ≤ 3 days; orbital families are approximate inclination bins, not verified operational shells or customer authorizations. <a href="generate_catalog.py">Catalog generator</a>.</p>
 <p><b>Transfers.</b> Two-body Hohmann altitude transfer, impulsive plane-angle correction (including inclination and RAAN), circular-orbit phasing, and optional secular J₂ drift. Candidate drift altitude is solved from the nodal rate at a few fractions of the deadline, then neighboring altitudes are screened; residual plane error and remaining phase mismatch cost Δv. The model assumes instantaneous altitude and plane changes at ideal nodes and adds a small 0.15-day geometric allowance. It evaluates approximate candidates, not an optimal transfer solution. It does not propagate an actual rendezvous trajectory or model exact geometry at nodes, conjunctions, traffic coordination, eccentricity matching, drag, finite burns, attitude, navigation, or target maneuvers.</p>
 <p><b>Electric propulsion.</b> Total firing time estimated as Δv × mass / (thrust × duty), added conservatively to coast time. RPO is covered by a configurable Δv allowance and inspection block; it does not demonstrate that an electric-only system can perform close-proximity operations. Hybrid uses separate chemical/electric tanks, electric transfers, chemical proximity burns. Mass and fuel are updated with the rocket equation. Reserve is a remaining Δv floor, not a fully engineered emergency maneuver strategy. See <a href="https://www.nasa.gov/smallsat-institute/sst-soa/in-space_propulsion/" target="_blank" rel="noopener">NASA small spacecraft propulsion survey</a> and <a href="https://conference.sdo.esoc.esa.int/proceedings/sdc9/paper/222/SDC9-paper222.pdf" target="_blank" rel="noopener">Northrop Grumman analysis of J₂-assisted LEO servicing</a>.</p>
-<p><b>Coverage &amp; lifetime.</b> Fleet inspectors are evenly spaced in RAAN at equal initial inclination and altitude; each has the same propellant. Selected-target calculations use a finer candidate search than the quick coverage and Monte Carlo screens. Coverage summary screens the full eligible scope; the heatmap uses a deterministic sample (reported above). Coverage is independent one-request reachability, not simultaneous throughput. Lifetime histories use Poisson request arrivals, randomly drawn orbital targets or batches; no queue, no customer demand model. Each starts near a random catalog plane. The dedicated-plane setting restricts demand to targets initially within 0.35° of that orbital plane and ±15 km in altitude; these are catalog neighborhoods, not official constellation plane assignments. Actual capacity depends on consent, safety, payload, commissioning, deorbit, thrust/power design, and target demand. Intended for early commercial trades, not operational flight planning.</p>
+<p><b>Coverage &amp; lifetime.</b> Fleet inspectors are evenly spaced in RAAN at equal initial inclination and altitude; each has the same propellant. Selected-target calculations use a finer candidate search than the quick coverage and Monte Carlo screens. Coverage summary screens the full eligible scope; the heatmap uses a deterministic sample (reported above). Coverage is independent one-request reachability, not simultaneous throughput. Lifetime histories use Poisson request arrivals, randomly drawn orbital targets or batches; no queue, no customer demand model. Each starts at the inspector orbit above. Local demand changes with the starting plane. The dedicated-plane setting restricts demand to targets initially within 0.35° of that orbital plane and ±15 km in altitude; these are catalog neighborhoods, not official constellation plane assignments. Actual capacity depends on consent, safety, payload, commissioning, deorbit, thrust/power design, and target demand. Intended for early commercial trades, not operational flight planning.</p>
 </details>
 </div></main>
-<script src="model.js"></script><script src="app.js"></script></body></html>
+<script src="../value.js"></script><script src="model.js?v=31"></script><script src="app.js?v=31"></script></body></html>
