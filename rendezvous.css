@@ -1,0 +1,71 @@
+/* Shared layout for the orbital inspection tools */
+body{--a:#9dc6ff;--l:#303843;--m:#b0b9c5;background:#11151a;color:#f1f3f6;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+main{max-width:1280px;padding:0 32px 48px}
+nav{justify-content:flex-start;gap:24px;padding:0;display:flex;align-items:center;font:14px system-ui,sans-serif}
+nav a{color:var(--m);padding:17px 0;border-bottom:2px solid transparent}
+nav a[aria-current]{color:white;border-color:var(--a)}
+nav a:first-child{margin-right:auto;color:#ecf1f8;font-weight:550}
+h1,#lifetime h1{font:500 clamp(24px,3vw,32px)/1.25 system-ui,sans-serif;letter-spacing:-.035em;margin:22px 0 18px}
+h2,h3{font-size:18px;letter-spacing:-.02em;font-weight:550;margin:12px 0 6px}
+section,aside,details,#cards article{background:none;border:none;border-radius:0;padding:0}
+.grid{gap:30px;align-items:start}
+.workspace{grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr)}
+.map{background:#0b111a;border:1px solid #252e38;border-radius:4px;padding:16px;overflow:hidden}
+#orbit{height:clamp(370px,37vw,510px);margin:0}
+small,.cap,#summary,.fields label,#matchLabel{font:13px/1.45 system-ui,sans-serif;color:var(--m);letter-spacing:normal;text-transform:none}
+#stamp,output,#clock{font:12px/1.45 ui-monospace,monospace}
+.mint{color:#65ead2}
+button,select,input[type=number],input[type=search],#search{border:1px solid #38424f;background:#1b222c;color:#eef1f5;font:13px/1.35 system-ui,sans-serif;border-radius:4px;padding:7px 9px}
+button{background:transparent;white-space:normal}
+button:hover,summary:hover{color:white;border-color:#93b7e0}
+input[type=range]{height:13px;margin:6px 0 10px}
+label select{margin-top:4px}
+#viewMode{margin-top:10px;gap:0}
+#viewMode button{flex:0 1 auto;min-width:0;border-radius:0;border-color:var(--l)}
+#viewMode button.active{background:#263344;color:#fff;border-color:#495d74}
+#tools{gap:8px;margin-bottom:8px}
+#tools>*{min-width:135px}
+#tools small{flex-basis:100%}
+#targetBox,#box{padding:9px 0;margin:6px 0 12px;border-block:1px solid var(--l);border-radius:0;background:none}
+#info{display:block;margin:3px 0}
+#price{font-size:14px;font-weight:500}
+#matches{width:100%}
+#matchLabel{margin:6px 0 0}
+#catalogStats{margin:0 0 4px}
+#viewHint,#note{font-size:13px}
+details{border-block:1px solid var(--l);margin:16px 0}
+summary{padding:12px 0;font-weight:500;color:#d3dfef}
+details[open]{padding-bottom:14px}
+details p{font-size:14px}
+aside details{margin:12px 0}
+.readout{margin-top:20px;border-block:1px solid var(--l);padding:14px 0}
+.stats{grid-template-columns:repeat(4,1fr)}
+.stats b,#cards b{font-size:24px;letter-spacing:-.025em;font-weight:500}
+#breakdown{max-width:520px}
+.charts{margin:22px 0 30px}
+#lifetime{margin:32px 0;padding-top:20px;border-top:1px solid #465161}
+#lifetime h1{font-size:25px;margin:10px 0}
+#lifetime p{max-width:85ch}
+#lf>label:first-child{max-width:320px;margin-bottom:12px}
+#cards{margin:22px 0;gap:24px}
+#cards article{border-width:1px;padding:10px 0}
+#cards small{margin:4px 0}
+#asset h3{margin-top:24px}
+#asset table{min-width:580px}
+#asset td,#asset th{font-size:13px;padding:8px 6px!important}
+#asset tr:hover{background:#1a222b}
+#asset th{font-weight:500}
+#asset td:first-child{white-space:normal;min-width:150px}
+#lf .go{background:#c2dcfd;color:#111a25;border:none;padding:9px 16px;font-weight:600}
+#lf .row{flex-wrap:wrap}
+#matrix button{min-width:0}
+@media(max-width:900px){
+ main{padding:0 15px 32px}.grid,#graphs,#cards{grid-template-columns:1fr;gap:18px}
+ .stats,#inputs,#lifeInputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #orbit{height:min(96vw,480px)}.map{padding:10px}
+ .row.wrap,header{flex-wrap:wrap}nav{gap:14px;font-size:13px}
+ .legend{gap:9px}.fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .row{gap:6px}.row>*{min-width:0}#stamp{font-size:11px}
+ #cards{gap:8px}#tools>*{min-width:125px}
+}
+.hardware{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
